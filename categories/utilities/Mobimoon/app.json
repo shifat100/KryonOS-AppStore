@@ -1,0 +1,15 @@
+{
+  "name": "Mobimoon",
+  "packageName": "com.kryonos.mobimoon",
+  "version": "1.1.0",
+  "metaUrl": "",
+  "author": "Mobimoon Port",
+  "description": "Moon phase viewer, Hijri-Gregorian calendar with -2..+2 sighting adjustment, and upcoming Islamic dates.",
+  "type": "App",
+  "category": "Utility",
+  "api": 3,
+  "main": "main.js",
+  "changelog": "Added Hijri sighting offset (-2, -1, 0, +1, +2 days) with FS persistence and full KryonOS multi-resolution support.",
+  "fileAssociations": [],
+  "allowCompanionLaunch": true
+}
