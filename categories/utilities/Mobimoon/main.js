@@ -380,7 +380,7 @@ function drawMainScreen(oy) {
     var w4 = Math.floor(SW / 4);
     var adjLbl = "Adj:" + fmtOffset(STATE.hijriOffset);
     var rightLbl = STATE.isCustomDate ? "Reset" : (STATE.darkTheme ? "Day" : "Night");
-    var fLabels = ["Dates", "Date", adjLbl, rightLbl];
+    var fLabels = ["I. Dates", "Day", adjLbl, rightLbl];
 
     System.fillRect(0, barY + oy, SW, ftrH, TH.bar);
     for (var b = 0; b < 4; b++) {
