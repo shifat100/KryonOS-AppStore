@@ -6,7 +6,7 @@ var SH = System.screenHeight();
 var IS_LANDSCAPE = (SW > SH);
 var IS_TINY = (SH <= 160); // 240x135 compact mode
 
-// Sliced Double-Buffering
+// Sliced Double-Buffering (Rule 4)
 var SLICE_H = 15;
 var SLICES = Math.ceil(SH / SLICE_H);
 var useSprite = System.createSprite(SW, SLICE_H);
@@ -48,16 +48,16 @@ var TH = {
 function applyThemePalette(night) {
     TH.isNight = night;
     if (night) {
-        TH.bg = 0x08A3;       // Deep night slate
+        TH.bg = 0x08A3;
         TH.modalBg = 0x08E4;
-        TH.card = 0x1967;     // Dark card
-        TH.dial = 0x1926;     // Dark compass dial
+        TH.card = 0x1967;
+        TH.dial = 0x1926;
         TH.ring = 0x3ACB;
-        TH.text = 0xE77D;     // Soft off-white
+        TH.text = 0xE77D;
         TH.muted = 0x8D36;
         TH.border = 0x2A2A;
         TH.hdr = 0x034B;
-        TH.degCol = C_ACCENT; // Warm gold digits at night
+        TH.degCol = C_ACCENT;
         TH.kaabaHalo = C_TAB_TEXT;
     } else {
         TH.bg = 0xCEDB;
@@ -931,36 +931,34 @@ function drawCompassScreen(oy, sunPos, isDay) {
         System.setTextColor(TH.muted, TH.bg);
         System.drawString(nInfo, rx - Math.floor(nInfo.length * 3), (IS_TINY ? 76 : 116) + oy, 1);
 
-        // Day / Night status badge with Sun or Moon icon
         var badgeY = IS_TINY ? 93 : 135;
         if (isDay) drawSunIcon(rx - 32, badgeY + 3 + oy, 3);
         else drawMoonIcon(rx - 32, badgeY + 3 + oy, 4, TH.bg);
         System.setTextColor(dnCol, TH.bg);
         System.drawString(dnBadge, rx - 22, badgeY + oy, 1);
     } else {
-        var r = Math.min(84, Math.floor(Math.min(SW - 30, availH - 76) / 2));
-        var cx = Math.floor(SW / 2);
-        var cy = 32 + r;
-        drawCompassWheel(cx, cy, r, sunAz, qibla, oy);
+        var r2 = Math.min(84, Math.floor(Math.min(SW - 30, availH - 76) / 2));
+        var cx2 = Math.floor(SW / 2);
+        var cy2 = 32 + r2;
+        drawCompassWheel(cx2, cy2, r2, sunAz, qibla, oy);
 
-        var degY = cy + r + 10;
-        drawBigDegrees(degDisplay, cx, degY, TH.degCol);
+        var degY = cy2 + r2 + 10;
+        drawBigDegrees(degDisplay, cx2, degY + oy, TH.degCol);
 
         System.setTextColor(instCol, TH.bg);
-        System.drawString(instText, cx - Math.floor(instText.length * 3), degY + 28, 1);
+        System.drawString(instText, cx2 - Math.floor(instText.length * 3), degY + 28 + oy, 1);
 
-        var nInfo = "From N: " + Math.round(qibla) + " | " + STATE.locationName;
+        var nInfo2 = "From N: " + Math.round(qibla) + " | " + STATE.locationName;
         System.setTextColor(TH.muted, TH.bg);
-        System.drawString(nInfo, cx - Math.floor(nInfo.length * 3), degY + 42, 1);
+        System.drawString(nInfo2, cx2 - Math.floor(nInfo2.length * 3), degY + 42 + oy, 1);
 
         var badgeY2 = degY + 56;
-        if (isDay) drawSunIcon(cx - 32, badgeY2 + 3, 3);
-        else drawMoonIcon(cx - 32, badgeY2 + 3, 4, TH.bg);
+        if (isDay) drawSunIcon(cx2 - 32, badgeY2 + 3 + oy, 3);
+        else drawMoonIcon(cx2 - 32, badgeY2 + 3 + oy, 4, TH.bg);
         System.setTextColor(dnCol, TH.bg);
-        System.drawString(dnBadge, cx - 22, badgeY2, 1);
+        System.drawString(dnBadge, cx2 - 22, badgeY2 + oy, 1);
     }
 
-    // 3-Button Footer: [< Loc] | [SUN / NORTH] | [Thm:AUTO]
     var barY = SH - ftrH;
     var w3 = Math.floor(SW / 3);
     System.fillRect(0, barY + oy, SW, ftrH, C_BAR);
@@ -979,7 +977,7 @@ function drawCompassScreen(oy, sunPos, isDay) {
     System.drawString(thLbl, w3 * 2 + Math.floor((SW - w3 * 2 - thLbl.length * 6) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
 }
 
-// --- Overlays (Theme-aware) ---
+// --- Overlays ---
 function getDropdownCount() {
     return (STATE.modalMode === "country") ? COUNTRIES.length : CUR_CITIES.length;
 }
