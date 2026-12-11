@@ -1,0 +1,15 @@
+{
+  "name": "Hill Car Racing",
+  "packageName": "com.shifat100.hillcarracing",
+  "version": "1.0.0",
+  "metaUrl": "",
+  "author": "shifat100",
+  "description": "2D physics hill climbing racing game with 31 levels, bridges, boulders, ramps, and sunset sky.",
+  "type": "Game",
+  "category": "Game",
+  "api": 3,
+  "main": "main.js",
+  "changelog": "Ported Hill Car Racing to KryonOS with lightweight ES5 physics, all 31 levels, FS progress save, and multi-resolution support.",
+  "fileAssociations": [],
+  "allowCompanionLaunch": true
+}
