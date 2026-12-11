@@ -22,7 +22,7 @@
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Mobimoon/app.json",
       "meta_sha256": "7fde0de09a1b40d524b5fd46fa8063363a3557396dedc26eb6d2a230332f6c2b",
       "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Mobimoon/main.js",
-      "app_sha256": "0da67fc582b04a9916d6aeea06d08a031f169c19d7226f7e394f2c8dc0fd44a3"
+      "app_sha256": "50a0f51f3e849a72c06179180b89c7532ffbff140808f797959f9600a11085a0"
     },
     "Notepad": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Notepad/app.json",
