@@ -48,6 +48,14 @@
       "api": 2,
       "packageName": "com.kryonos.flappybird"
     },
+    "Hill Car Racing": {
+      "packageName": "com.shifat100.hillcarracing",
+      "api": 3,
+      "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/hill-car-racing/app.json",
+      "meta_sha256": "2a90f5e8a3cd7c791365a45274d9082e15824394823a20dfde1c07c85ae4c39c",
+      "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/hill-car-racing/main.js",
+      "app_sha256": ""
+    },
     "Oggy: Roach Rush": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/oggy-roach-rush/app.json",
       "meta_sha256": "3355cc6d8780023fb16c1b5f8863a3ce646ed4370dfe407641a324445c7578cb",
