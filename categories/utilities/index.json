@@ -54,7 +54,7 @@
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Sun Compass/app.json",
       "meta_sha256": "dbc058a395dff2efa74001861a70f283628aae10d5c5ec7dad55a75b832a0194",
       "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Sun Compass/main.js",
-      "app_sha256": "ffc030324589967af8288f38b7a00c757b31bed39946818d0222c4afe0060b1a"
+      "app_sha256": "b32b3e31b4b69bdc23b22ef5269c925273b2519257ce1dfa8c8623adce659fcd"
     },
     "Advanced File Manager": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/advanced_file_manager/app.json",
