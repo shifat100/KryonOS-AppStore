@@ -1,26 +1,22 @@
 // Sun-Guided Qibla Direction Finder for KryonOS (ES5 / Duktape)
-// Supports 240x135 (Cardputer/T-Display), 240x320 (Portrait), and 320x240 (T-Deck Plus)
+// Supports 240x135, 240x320, 320x240 + Auto Day/Night Detection & Theme
 
 var SW = System.screenWidth();
 var SH = System.screenHeight();
 var IS_LANDSCAPE = (SW > SH);
 var IS_TINY = (SH <= 160); // 240x135 compact mode
 
-// Sliced Double-Buffering (15px divides 135 and 240 cleanly; ~7.2KB on 240x135)
+// Sliced Double-Buffering
 var SLICE_H = 15;
 var SLICES = Math.ceil(SH / SLICE_H);
 var useSprite = System.createSprite(SW, SLICE_H);
 
-// 16-bit RGB565 Palette
+// Base Colors (16-bit RGB565)
 var C_PRIMARY   = 0x0268;
+var C_PRIMARY_L = 0x034B;
 var C_TAB_BG    = 0x0123;
 var C_ACCENT    = 0xFEA0;
 var C_FOCUS     = 0x0578;
-var C_BG        = 0xCEDB;
-var C_MODAL_BG  = 0xEF7E;
-var C_TEXT      = 0x2187;
-var C_MUTED     = 0x536F;
-var C_RING      = 0x9535;
 var C_TAB_TEXT  = 0x8658;
 var C_SUN_RING  = 0xFFB3;
 var C_SUN_DOT   = 0xFE05;
@@ -28,13 +24,57 @@ var C_SUN_NEED  = 0xF3E2;
 var C_ORANGE    = 0xE280;
 var C_RED       = 0xD165;
 var C_BAR       = 0x2104;
-var C_BORDER    = 0xB5F7;
 var C_SKY       = 0xDFBF;
 var C_SAND      = 0xEF56;
 var C_WHITE     = 0xFFFF;
 var C_BLACK     = 0x0000;
 
-// Packed World Countries & Cities DB (Lazy-parsed to keep RAM well under 90KB)
+// Dynamic Day / Night Theme Palette
+var TH = {
+    isNight: false,
+    bg: 0xCEDB,
+    modalBg: 0xEF7E,
+    card: 0xFFFF,
+    dial: 0xFFFF,
+    ring: 0x9535,
+    text: 0x2187,
+    muted: 0x536F,
+    border: 0xB5F7,
+    hdr: 0x0268,
+    degCol: 0x0268,
+    kaabaHalo: 0xFFFF
+};
+
+function applyThemePalette(night) {
+    TH.isNight = night;
+    if (night) {
+        TH.bg = 0x08A3;       // Deep night slate
+        TH.modalBg = 0x08E4;
+        TH.card = 0x1967;     // Dark card
+        TH.dial = 0x1926;     // Dark compass dial
+        TH.ring = 0x3ACB;
+        TH.text = 0xE77D;     // Soft off-white
+        TH.muted = 0x8D36;
+        TH.border = 0x2A2A;
+        TH.hdr = 0x034B;
+        TH.degCol = C_ACCENT; // Warm gold digits at night
+        TH.kaabaHalo = C_TAB_TEXT;
+    } else {
+        TH.bg = 0xCEDB;
+        TH.modalBg = 0xEF7E;
+        TH.card = 0xFFFF;
+        TH.dial = 0xFFFF;
+        TH.ring = 0x9535;
+        TH.text = 0x2187;
+        TH.muted = 0x536F;
+        TH.border = 0xB5F7;
+        TH.hdr = C_PRIMARY;
+        TH.degCol = C_PRIMARY;
+        TH.kaabaHalo = C_WHITE;
+    }
+}
+
+// Packed World Countries & Cities DB (Lazy-parsed)
 var CITY_DB =
 "Afghanistan|Kabul,34.53,69.17;Kandahar,31.62,65.72;Herat,34.35,62.20;Mazar-i-Sharif,36.71,67.11\n" +
 "Albania|Tirana,41.33,19.82;Durres,41.32,19.45\n" +
@@ -237,11 +277,10 @@ var CITY_DB =
 var COUNTRIES = [];
 var C_START = [];
 var C_END = [];
-var CUR_CITIES = []; // Parsed only for active country
+var CUR_CITIES = [];
 
 function initCountryIndex() {
-    var pos = 0;
-    var len = CITY_DB.length;
+    var pos = 0, len = CITY_DB.length;
     while (pos < len) {
         var pipe = CITY_DB.indexOf("|", pos);
         if (pipe === -1) break;
@@ -262,11 +301,7 @@ function loadCitiesForCountry(cIdx) {
     for (var i = 0; i < parts.length; i++) {
         var f = parts[i].split(",");
         if (f.length >= 3) {
-            CUR_CITIES.push({
-                name: f[0],
-                lat: parseFloat(f[1]),
-                lng: parseFloat(f[2])
-            });
+            CUR_CITIES.push({ name: f[0], lat: parseFloat(f[1]), lng: parseFloat(f[2]) });
         }
     }
 }
@@ -285,9 +320,9 @@ var DEG = 180.0 / Math.PI;
 var CFG_FILE = "qibla_cfg.json";
 
 var STATE = {
-    screen: "tip",       // "tip" | "location" | "compass"
-    overlay: null,       // null | "dropdown" | "coords" | "time"
-    focusIndex: 0,       // 0: GPS, 1: Time, 2: Custom, 3: Country, 4: City, 5: Find Qibla
+    screen: "tip",
+    overlay: null,
+    focusIndex: 0,
     modalMode: "country",
     modalCursor: 0,
     modalScroll: 0,
@@ -300,6 +335,7 @@ var STATE = {
     gpsScanning: false,
     statusMsg: "",
     sunMode: true,
+    themeMode: "auto",   // "auto" | "day" | "night"
     timeOffsetMs: 0,
     editField: 0,
     editLatStr: "23.81",
@@ -338,7 +374,6 @@ function fillTri(x0, y0, x1, y1, x2, y2, color) {
     if (y1 > y2) { tx = x1; x1 = x2; x2 = tx; ty = y1; y1 = y2; y2 = ty; }
     if (y0 > y1) { tx = x0; x0 = x1; x1 = tx; ty = y0; y0 = y1; y1 = ty; }
     if (y0 === y2) return;
-
     var totalH = y2 - y0;
     for (var y = y0; y <= y2; y++) {
         var secondHalf = (y > y1) || (y1 === y0);
@@ -379,9 +414,7 @@ function drawBigDegrees(num, cx, y, color) {
     var sx = Math.floor(cx - totalW / 2);
     for (var i = 0; i < str.length; i++) {
         var digit = parseInt(str.charAt(i), 10);
-        if (!isNaN(digit)) {
-            drawSevenSegDigit(digit, sx + i * (dw + gap), y, dw, dh, t, color);
-        }
+        if (!isNaN(digit)) drawSevenSegDigit(digit, sx + i * (dw + gap), y, dw, dh, t, color);
     }
     var degX = sx + str.length * (dw + gap) + 2;
     System.drawCircle(degX, y + 3, 2, color);
@@ -401,18 +434,23 @@ function drawSunIcon(cx, cy, r) {
     System.drawCircle(cx, cy, r, C_SUN_NEED);
 }
 
+function drawMoonIcon(cx, cy, r, bgCol) {
+    System.fillCircle(cx, cy, r, C_ACCENT);
+    System.fillCircle(cx + Math.max(2, Math.floor(r * 0.5)), cy - 1, Math.max(1, r - 1), bgCol);
+}
+
 function drawKaabaIcon(cx, cy, size) {
     var half = Math.floor(size / 2);
     var x = cx - half;
     var y = cy - half;
-    System.fillRect(x - 1, y - 1, size + 2, size + 2, C_WHITE);
+    System.fillRect(x - 1, y - 1, size + 2, size + 2, TH.kaabaHalo);
     System.fillRect(x, y, size, size, C_BLACK);
-    drawBoxOutline(x, y, size, size, C_TEXT);
+    drawBoxOutline(x, y, size, size, TH.text);
     System.fillRect(x + 1, y + Math.max(1, Math.floor(size * 0.25)), size - 2, (size <= 8 ? 1 : 2), C_ACCENT);
     System.fillRect(cx - 1, y + Math.floor(size * 0.55), 2, Math.max(2, Math.floor(size * 0.35)), C_ACCENT);
 }
 
-// --- Persistence (Sandboxed FS) ---
+// --- Persistence ---
 function loadSavedState() {
     STATE.countryIdx = findCountryIndex("Bangladesh");
     STATE.cityIdx = 0;
@@ -422,13 +460,10 @@ function loadSavedState() {
                 var raw = FS.readTextFile(CFG_FILE);
                 if (raw) {
                     var p = JSON.parse(raw);
-                    if (typeof p.cName === "string") {
-                        STATE.countryIdx = findCountryIndex(p.cName);
-                    }
+                    if (typeof p.cName === "string") STATE.countryIdx = findCountryIndex(p.cName);
+                    if (p.thm === "auto" || p.thm === "day" || p.thm === "night") STATE.themeMode = p.thm;
                     loadCitiesForCountry(STATE.countryIdx);
-                    if (typeof p.ct === "number" && p.ct >= 0 && p.ct < CUR_CITIES.length) {
-                        STATE.cityIdx = p.ct;
-                    }
+                    if (typeof p.ct === "number" && p.ct >= 0 && p.ct < CUR_CITIES.length) STATE.cityIdx = p.ct;
                     if (p.mode === "custom" && typeof p.lat === "number" && typeof p.lng === "number") {
                         STATE.locMode = "custom";
                         STATE.lat = p.lat;
@@ -454,7 +489,8 @@ function saveState() {
                 ct: STATE.cityIdx,
                 mode: STATE.locMode,
                 lat: STATE.lat,
-                lng: STATE.lng
+                lng: STATE.lng,
+                thm: STATE.themeMode
             }));
         }
     } catch (e) {}
@@ -472,7 +508,7 @@ function updateCoordinatesFromCity() {
     STATE.editLngStr = String(STATE.lng);
 }
 
-// --- Astronomy & Qibla Math ---
+// --- Astronomy & Day/Night Calculation ---
 function calcQibla(lat, lng) {
     var phiK = KAABA_LAT * RAD;
     var lambdaK = KAABA_LNG * RAD;
@@ -480,11 +516,10 @@ function calcQibla(lat, lng) {
     var lambda = lng * RAD;
     var y = Math.sin(lambdaK - lambda);
     var x = Math.cos(phi) * Math.tan(phiK) - Math.sin(phi) * Math.cos(lambdaK - lambda);
-    var q = Math.atan2(y, x) * DEG;
-    return (q + 360) % 360;
+    return (Math.atan2(y, x) * DEG + 360) % 360;
 }
 
-function calcSunAzimuth(lat, lng) {
+function calcSunPos(lat, lng) {
     var now = getNowDate();
     var day = now.getUTCDate();
     var month = now.getUTCMonth() + 1;
@@ -510,25 +545,35 @@ function calcSunAzimuth(lat, lng) {
     var del = delta * RAD;
     var y = -Math.sin(H);
     var x = Math.tan(del) * Math.cos(phi) - Math.sin(phi) * Math.cos(H);
-    var az = Math.atan2(y, x) * DEG;
-    return (az + 360) % 360;
+    var az = (Math.atan2(y, x) * DEG + 360) % 360;
+
+    var sinAlt = Math.sin(phi) * Math.sin(del) + Math.cos(phi) * Math.cos(del) * Math.cos(H);
+    if (sinAlt > 1) sinAlt = 1;
+    if (sinAlt < -1) sinAlt = -1;
+    var alt = Math.asin(sinAlt) * DEG;
+
+    return { az: az, alt: alt };
+}
+
+function isAstronomicalDay(sunPos) {
+    if (!isClockValid()) return true;
+    return sunPos.alt > -0.833;
+}
+
+function cycleThemeMode() {
+    if (STATE.themeMode === "auto") STATE.themeMode = "day";
+    else if (STATE.themeMode === "day") STATE.themeMode = "night";
+    else STATE.themeMode = "auto";
+    saveState();
 }
 
 // --- Safe GPS ---
 function triggerGPS() {
-    if (typeof GPS === "undefined" || !GPS) {
-        STATE.statusMsg = "GPS Not Supported";
-        return;
-    }
+    if (typeof GPS === "undefined" || !GPS) { STATE.statusMsg = "GPS Not Supported"; return; }
     try {
-        if (typeof GPS.isAvailable === "function" && !GPS.isAvailable()) {
-            STATE.statusMsg = "No GPS Hardware";
-            return;
-        }
+        if (typeof GPS.isAvailable === "function" && !GPS.isAvailable()) { STATE.statusMsg = "No GPS Hardware"; return; }
         if (typeof GPS.requestPermission === "function") GPS.requestPermission();
-        if (typeof GPS.isEnabled === "function" && !GPS.isEnabled()) {
-            if (typeof GPS.enable === "function") GPS.enable();
-        }
+        if (typeof GPS.isEnabled === "function" && !GPS.isEnabled() && typeof GPS.enable === "function") GPS.enable();
         if (typeof GPS.start === "function") GPS.start();
         STATE.gpsScanning = true;
         STATE.statusMsg = "Scanning GPS...";
@@ -572,96 +617,93 @@ function pollGPS() {
 
 // --- Screen 0: Tip Screen ---
 function drawTipScreen(oy) {
+    var skyCol = TH.isNight ? 0x08A4 : C_SKY;
+    var sandCol = TH.isNight ? 0x1105 : C_SAND;
+    var tipTextCol = TH.isNight ? TH.text : C_TEXT;
+
     if (IS_TINY) {
-        // 240x135 Side-by-Side Tip Layout
-        System.fillRect(0, oy, SW, 18, C_PRIMARY);
-        System.setTextColor(C_WHITE, C_PRIMARY);
+        System.fillRect(0, oy, SW, 18, TH.hdr);
+        System.setTextColor(C_WHITE, TH.hdr);
         System.drawString("Qibla Sun Guide", 70, 5 + oy, 1);
 
-        System.fillRect(0, 18 + oy, 84, SH - 40, C_SKY);
-        System.fillRect(84, 18 + oy, SW - 84, SH - 40, C_SAND);
+        System.fillRect(0, 18 + oy, 84, SH - 40, skyCol);
+        System.fillRect(84, 18 + oy, SW - 84, SH - 40, sandCol);
 
-        System.fillCircle(42, 34 + oy, 10, C_SUN_RING);
-        drawSunIcon(42, 34 + oy, 5);
-        for (var dy = 45; dy < 56; dy += 4) {
-            System.fillRect(41, dy + oy, 2, 2, C_ORANGE);
+        if (TH.isNight) {
+            drawMoonIcon(42, 34 + oy, 6, skyCol);
+        } else {
+            System.fillCircle(42, 34 + oy, 10, C_SUN_RING);
+            drawSunIcon(42, 34 + oy, 5);
         }
-        System.fillCircle(42, 82 + oy, 20, C_WHITE);
-        System.drawCircle(42, 82 + oy, 20, C_PRIMARY);
+        for (var dy = 45; dy < 56; dy += 4) System.fillRect(41, dy + oy, 2, 2, C_ORANGE);
+
+        System.fillCircle(42, 82 + oy, 20, TH.dial);
+        System.drawCircle(42, 82 + oy, 20, TH.hdr);
         drawSunIcon(42, 67 + oy, 3);
         System.drawLine(42, 82 + oy, 54, 75 + oy, C_PRIMARY);
         drawKaabaIcon(57, 73 + oy, 8);
 
-        var lines = [
-            "1. Set GPS/City/Coords",
-            "2. Point Sun icon at Sun",
-            "3. Kaaba icon = Qibla!"
-        ];
+        var lines = ["1. Set GPS/City/Coords", "2. Point Sun icon at Sun", "3. Kaaba icon = Qibla!"];
         for (var i = 0; i < 3; i++) {
-            System.setTextColor(C_TEXT, C_SAND);
+            System.setTextColor(tipTextCol, sandCol);
             System.drawString(lines[i], 90, 32 + i * 22 + oy, 1);
         }
 
-        System.fillRect(0, SH - 22 + oy, SW, 22, C_PRIMARY);
-        System.setTextColor(C_ACCENT, C_PRIMARY);
+        System.fillRect(0, SH - 22 + oy, SW, 22, TH.hdr);
+        System.setTextColor(C_ACCENT, TH.hdr);
         System.drawString("START  >", 96, SH - 15 + oy, 1);
         return;
     }
 
     var skyH = Math.floor(SH * 0.45);
-    System.fillRect(0, oy, SW, skyH, C_SKY);
-    System.fillRect(0, skyH + oy, SW, SH - skyH - 28, C_SAND);
+    System.fillRect(0, oy, SW, skyH, skyCol);
+    System.fillRect(0, skyH + oy, SW, SH - skyH - 28, sandCol);
 
     var cx = Math.floor(SW / 2);
     var sunY = Math.floor(skyH * 0.36);
-    System.fillCircle(cx, sunY + oy, 20, C_SUN_RING);
-    drawSunIcon(cx, sunY + oy, 11);
-
-    for (var dy2 = sunY + 18; dy2 < skyH + 12; dy2 += 6) {
-        System.fillRect(cx - 1, dy2 + oy, 2, 3, C_ORANGE);
+    if (TH.isNight) {
+        drawMoonIcon(cx, sunY + oy, 11, skyCol);
+    } else {
+        System.fillCircle(cx, sunY + oy, 20, C_SUN_RING);
+        drawSunIcon(cx, sunY + oy, 11);
     }
 
+    for (var dy2 = sunY + 18; dy2 < skyH + 12; dy2 += 6) System.fillRect(cx - 1, dy2 + oy, 2, 3, C_ORANGE);
+
     var miniCY = skyH + 26;
-    System.fillCircle(cx, miniCY + oy, 17, C_WHITE);
-    System.drawCircle(cx, miniCY + oy, 17, C_PRIMARY);
+    System.fillCircle(cx, miniCY + oy, 17, TH.dial);
+    System.drawCircle(cx, miniCY + oy, 17, TH.hdr);
     drawSunIcon(cx, miniCY - 12 + oy, 4);
     System.drawLine(cx, miniCY + oy, cx + 10, miniCY - 4 + oy, C_PRIMARY);
     drawKaabaIcon(cx + 14, miniCY - 6 + oy, 9);
 
     var cardY = skyH + 50;
-    var lines2 = [
-        "1. Set location (GPS/List/Coords)",
-        "2. Point Sun icon at real Sun",
-        "3. Follow Kaaba icon for Qibla"
-    ];
+    var lines2 = ["1. Set location (GPS/List/Coords)", "2. Point Sun icon at real Sun", "3. Follow Kaaba icon for Qibla"];
     for (var j = 0; j < 3; j++) {
-        System.setTextColor(C_TEXT, C_SAND);
+        System.setTextColor(tipTextCol, sandCol);
         System.drawString(lines2[j], Math.max(6, cx - Math.floor(lines2[j].length * 3)), cardY + j * 14 + oy, 1);
     }
 
-    System.fillRect(0, oy, SW, 22, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
+    System.fillRect(0, oy, SW, 22, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
     System.drawString("Qibla Guide", cx - 40, 4 + oy, 2);
 
-    System.fillRect(0, SH - 28 + oy, SW, 28, C_PRIMARY);
-    System.setTextColor(C_ACCENT, C_PRIMARY);
+    System.fillRect(0, SH - 28 + oy, SW, 28, TH.hdr);
+    System.setTextColor(C_ACCENT, TH.hdr);
     System.drawString("START  >", cx - 32, SH - 21 + oy, 2);
 }
 
 // --- Screen 1: Location & Time Setup ---
-// Button Indices: 0: GPS, 1: Time, 2: Custom Coords, 3: Country, 4: City, 5: Go
 function getLocButtons() {
     if (IS_TINY) {
-        // 240x135: 3 clean rows
-        var w3 = 72;
-        var w2 = 112;
+        var w3 = 72, w2 = 112;
         return [
-            { x: 6,   y: 31, w: w3, h: 24 },     // 0: GPS
-            { x: 82,  y: 31, w: w3 + 2, h: 24 }, // 1: Time
-            { x: 160, y: 31, w: w3 + 2, h: 24 }, // 2: Custom
-            { x: 6,   y: 59, w: w2, h: 24 },     // 3: Country
-            { x: 122, y: 59, w: w2, h: 24 },     // 4: City
-            { x: 6,   y: 87, w: 228, h: 25 }     // 5: Go
+            { x: 6, y: 31, w: w3, h: 24 },
+            { x: 82, y: 31, w: w3 + 2, h: 24 },
+            { x: 160, y: 31, w: w3 + 2, h: 24 },
+            { x: 6, y: 59, w: w2, h: 24 },
+            { x: 122, y: 59, w: w2, h: 24 },
+            { x: 6, y: 87, w: 228, h: 25 }
         ];
     }
     var top = 26, bot = SH - 30, avail = bot - top - 18, gap = 4;
@@ -669,23 +711,23 @@ function getLocButtons() {
     var y0 = top + 18;
     var halfW = Math.floor((SW - 24) / 2);
     return [
-        { x: 10, y: y0, w: halfW, h: rowH },                              // 0: GPS
-        { x: 14 + halfW, y: y0, w: SW - 24 - halfW, h: rowH },            // 1: Time
-        { x: 10, y: y0 + 2 * (rowH + gap), w: SW - 20, h: rowH },         // 2: Custom
-        { x: 10, y: y0 + rowH + gap, w: halfW, h: rowH },                 // 3: Country
-        { x: 14 + halfW, y: y0 + rowH + gap, w: SW - 24 - halfW, h: rowH },// 4: City
-        { x: 10, y: y0 + 3 * (rowH + gap) + 2, w: SW - 20, h: rowH + 2 }  // 5: Go
+        { x: 10, y: y0, w: halfW, h: rowH },
+        { x: 14 + halfW, y: y0, w: SW - 24 - halfW, h: rowH },
+        { x: 10, y: y0 + 2 * (rowH + gap), w: SW - 20, h: rowH },
+        { x: 10, y: y0 + rowH + gap, w: halfW, h: rowH },
+        { x: 14 + halfW, y: y0 + rowH + gap, w: SW - 24 - halfW, h: rowH },
+        { x: 10, y: y0 + 3 * (rowH + gap) + 2, w: SW - 20, h: rowH + 2 }
     ];
 }
 
 function drawLocationScreen(oy) {
     var hdrH = IS_TINY ? 18 : 24;
-    System.fillRect(0, oy, SW, hdrH, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
+    System.fillRect(0, oy, SW, hdrH, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
     System.drawString("Set Location", Math.floor(SW / 2) - 36, (IS_TINY ? 5 : 8) + oy, 1);
 
     var info = STATE.statusMsg ? STATE.statusMsg : (STATE.locationName + " (" + STATE.lat.toFixed(2) + ", " + STATE.lng.toFixed(2) + ")");
-    System.setTextColor(STATE.gpsScanning ? C_ORANGE : C_PRIMARY, C_BG);
+    System.setTextColor(STATE.gpsScanning ? C_ORANGE : TH.degCol, TH.bg);
     System.drawString(info, 8, (IS_TINY ? 20 : 29) + oy, 1);
 
     var btns = getLocButtons();
@@ -714,11 +756,11 @@ function drawLocationScreen(oy) {
     for (var i = 0; i < btns.length; i++) {
         var r = btns[i];
         var isFoc = (STATE.focusIndex === i);
-        var bg = C_WHITE, fg = C_TEXT, bd = C_BORDER;
+        var bg = TH.card, fg = TH.text, bd = TH.border;
         if (i === 5) {
-            bg = isFoc ? C_FOCUS : C_PRIMARY;
+            bg = isFoc ? C_FOCUS : TH.hdr;
             fg = C_ACCENT;
-            bd = C_PRIMARY;
+            bd = TH.hdr;
         } else if (i === 1 && !clkOk) {
             bg = isFoc ? C_FOCUS : C_RED;
             fg = C_WHITE;
@@ -728,7 +770,6 @@ function drawLocationScreen(oy) {
             fg = C_WHITE;
             bd = C_FOCUS;
         }
-
         System.fillRect(r.x, r.y + oy, r.w, r.h, bg);
         drawBoxOutline(r.x, r.y + oy, r.w, r.h, bd);
         System.setTextColor(fg, bg);
@@ -741,18 +782,18 @@ function drawLocationScreen(oy) {
     System.fillRect(0, SH - fH + oy, SW, fH, C_BAR);
     System.setTextColor(C_WHITE, C_BAR);
     System.drawString("< Tip", 6, SH - fH + 6 + oy, 1);
-    System.setTextColor(C_TAB_TEXT, C_BAR);
-    System.drawString("Tap or Keys", SW - 72, SH - fH + 6 + oy, 1);
+    System.setTextColor(C_ACCENT, C_BAR);
+    var tLbl = "Thm:" + STATE.themeMode.toUpperCase();
+    System.drawString(tLbl, SW - tLbl.length * 6 - 6, SH - fH + 6 + oy, 1);
 }
 
 // --- Screen 2: Sun-Aligned Qibla Compass Wheel ---
 function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
-    var ringColor = STATE.sunMode ? C_SUN_RING : C_RING;
-    System.fillCircle(cx, cy + oy, r, C_WHITE);
+    var ringColor = STATE.sunMode ? (TH.isNight ? C_ACCENT : C_SUN_RING) : TH.ring;
+    System.fillCircle(cx, cy + oy, r, TH.dial);
     System.drawCircle(cx, cy + oy, r, ringColor);
     System.drawCircle(cx, cy + oy, r - 1, ringColor);
 
-    // Compass wheel degree points (10°, 30°, 90°)
     var baseRot = STATE.sunMode ? (-sunAz) : 0;
     for (var deg = 0; deg < 360; deg += 10) {
         var a = (deg + baseRot) * RAD;
@@ -763,7 +804,7 @@ function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
             ? ((deg % 90 === 0) ? 6 : ((deg % 30 === 0) ? 4 : 2))
             : ((deg % 90 === 0) ? 9 : ((deg % 30 === 0) ? 6 : 3));
         var innerR = outerR - tickLen;
-        var col = (deg === 0) ? C_RED : ((deg % 30 === 0) ? C_TEXT : C_RING);
+        var col = (deg === 0) ? C_RED : ((deg % 30 === 0) ? TH.text : TH.ring);
         System.drawLine(
             cx + Math.round(sinA * innerR), cy - Math.round(cosA * innerR) + oy,
             cx + Math.round(sinA * outerR), cy - Math.round(cosA * outerR) + oy,
@@ -771,12 +812,11 @@ function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
         );
     }
 
-    // Cardinal markers N, E, S, W
     var cards = [
         { lbl: "N", ang: 0,   col: C_RED },
-        { lbl: "E", ang: 90,  col: C_MUTED },
-        { lbl: "S", ang: 180, col: C_MUTED },
-        { lbl: "W", ang: 270, col: C_MUTED }
+        { lbl: "E", ang: 90,  col: TH.muted },
+        { lbl: "S", ang: 180, col: TH.muted },
+        { lbl: "W", ang: 270, col: TH.muted }
     ];
     var cardR = r - (IS_TINY ? 11 : 17);
     for (var c = 0; c < 4; c++) {
@@ -784,19 +824,17 @@ function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
         if (STATE.sunMode && (ca < 20 || ca > 340)) continue;
         var lx = cx + Math.round(Math.sin(ca * RAD) * cardR) - 3;
         var ly = cy - Math.round(Math.cos(ca * RAD) * cardR) - 4;
-        System.setTextColor(cards[c].col, C_WHITE);
+        System.setTextColor(cards[c].col, TH.dial);
         System.drawString(cards[c].lbl, lx, ly + oy, 1);
     }
 
-    // Top Reference Marker
     if (STATE.sunMode) {
         drawSunIcon(cx, cy - r + (IS_TINY ? 9 : 14) + oy, IS_TINY ? 4 : 6);
     } else {
-        System.setTextColor(C_RED, C_WHITE);
+        System.setTextColor(C_RED, TH.dial);
         System.drawString("N", cx - 3, cy - r + (IS_TINY ? 8 : 12) + oy, 1);
     }
 
-    // Qibla Needle + Kaaba Icon
     var needleAng = STATE.sunMode ? (qiblaDeg - sunAz) : qiblaDeg;
     while (needleAng > 180) needleAng -= 360;
     while (needleAng < -180) needleAng += 360;
@@ -813,10 +851,11 @@ function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
     var sx = cx + Math.round(nSin * shaftR);
     var sy = cy - Math.round(nCos * shaftR);
 
+    var nCol = TH.isNight ? C_TAB_TEXT : C_PRIMARY;
     for (var k = -1; k <= 1; k++) {
         var ox = Math.round(nCos * k);
         var oy2 = Math.round(nSin * k);
-        System.drawLine(cx + ox, cy + oy2 + oy, sx + ox, sy + oy2 + oy, C_PRIMARY);
+        System.drawLine(cx + ox, cy + oy2 + oy, sx + ox, sy + oy2 + oy, nCol);
     }
 
     var tipR = kaabaR - (IS_TINY ? 2 : 4);
@@ -824,39 +863,52 @@ function drawCompassWheel(cx, cy, r, sunAz, qiblaDeg, oy) {
     var ty = cy - Math.round(nCos * tipR);
     var wx = Math.round(nCos * (IS_TINY ? 4 : 5));
     var wy = Math.round(nSin * (IS_TINY ? 4 : 5));
-    fillTri(tx, ty + oy, sx - wx, sy - wy + oy, sx + wx, sy + wy + oy, C_PRIMARY);
+    fillTri(tx, ty + oy, sx - wx, sy - wy + oy, sx + wx, sy + wy + oy, nCol);
 
     drawKaabaIcon(kx, ky + oy, IS_TINY ? 8 : 12);
 
-    System.fillCircle(cx, cy + oy, IS_TINY ? 3 : 5, C_WHITE);
-    System.fillCircle(cx, cy + oy, IS_TINY ? 2 : 3, STATE.sunMode ? C_SUN_DOT : C_TEXT);
+    System.fillCircle(cx, cy + oy, IS_TINY ? 3 : 5, TH.dial);
+    System.fillCircle(cx, cy + oy, IS_TINY ? 2 : 3, STATE.sunMode ? C_SUN_DOT : TH.text);
 }
 
-function drawCompassScreen(oy) {
+function drawCompassScreen(oy, sunPos, isDay) {
     var qibla = calcQibla(STATE.lat, STATE.lng);
-    var sunAz = calcSunAzimuth(STATE.lat, STATE.lng);
+    var sunAz = sunPos.az;
     var relAngle = qibla - sunAz;
     while (relAngle > 180) relAngle -= 360;
     while (relAngle < -180) relAngle += 360;
 
     var hdrH = IS_TINY ? 18 : 24;
     var ftrH = IS_TINY ? 18 : 26;
-    System.fillRect(0, oy, SW, hdrH, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
-    var hdr = STATE.sunMode ? "Point Sun Icon at Sun" : "Qibla from North";
+    System.fillRect(0, oy, SW, hdrH, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
+    var hdr = STATE.sunMode ? (isDay ? "Point Sun Icon at Sun" : "Night! Try North Mode") : "Qibla from North";
     System.drawString(hdr, Math.floor(SW / 2) - Math.floor(hdr.length * 3), (IS_TINY ? 5 : 8) + oy, 1);
 
     var degDisplay = STATE.sunMode ? Math.round(Math.abs(relAngle)) : (Math.round(qibla) % 360);
     var instText = "";
-    var instCol = C_PRIMARY;
+    var instCol = TH.degCol;
     if (STATE.sunMode) {
-        if (Math.abs(relAngle) < 5) { instText = "Qibla is AHEAD!"; instCol = C_PRIMARY; }
-        else if (relAngle > 0) { instText = "Turn RIGHT " + Math.round(relAngle) + " deg"; instCol = C_ORANGE; }
-        else { instText = "Turn LEFT " + Math.round(Math.abs(relAngle)) + " deg"; instCol = C_ORANGE; }
+        if (!isDay) {
+            instText = "Sun Down (Use North)";
+            instCol = C_ACCENT;
+        } else if (Math.abs(relAngle) < 5) {
+            instText = "Qibla is AHEAD!";
+            instCol = TH.degCol;
+        } else if (relAngle > 0) {
+            instText = "Turn RIGHT " + Math.round(relAngle) + " deg";
+            instCol = C_ORANGE;
+        } else {
+            instText = "Turn LEFT " + Math.round(Math.abs(relAngle)) + " deg";
+            instCol = C_ORANGE;
+        }
     } else {
         instText = "Bearing from North";
-        instCol = C_MUTED;
+        instCol = TH.muted;
     }
+
+    var dnBadge = !isClockValid() ? "Set Clock!" : (isDay ? ("DAY " + Math.round(sunPos.alt) + "d") : "NIGHT");
+    var dnCol = !isClockValid() ? C_RED : (isDay ? C_ORANGE : C_TAB_TEXT);
 
     var availH = SH - hdrH - ftrH;
     if (IS_LANDSCAPE) {
@@ -867,56 +919,67 @@ function drawCompassScreen(oy) {
 
         var rx = IS_TINY ? 172 : Math.floor(SW * 0.74);
         drawKaabaIcon(rx - 26, (IS_TINY ? 26 : 44) + oy, IS_TINY ? 8 : 12);
-        System.setTextColor(C_TEXT, C_BG);
+        System.setTextColor(TH.text, TH.bg);
         System.drawString("QIBLA", rx - 14, (IS_TINY ? 22 : 40) + oy, 1);
 
-        drawBigDegrees(degDisplay, rx, (IS_TINY ? 38 : 62) + oy, C_PRIMARY);
+        drawBigDegrees(degDisplay, rx, (IS_TINY ? 38 : 62) + oy, TH.degCol);
 
-        System.setTextColor(instCol, C_BG);
+        System.setTextColor(instCol, TH.bg);
         System.drawString(instText, rx - Math.floor(instText.length * 3), (IS_TINY ? 62 : 96) + oy, 1);
 
-        var nInfo = "N:" + Math.round(qibla) + " " + STATE.locationName.substring(0, 12);
-        System.setTextColor(C_MUTED, C_BG);
+        var nInfo = "N:" + Math.round(qibla) + " " + STATE.locationName.substring(0, 11);
+        System.setTextColor(TH.muted, TH.bg);
         System.drawString(nInfo, rx - Math.floor(nInfo.length * 3), (IS_TINY ? 76 : 116) + oy, 1);
 
-        if (STATE.sunMode && !isClockValid()) {
-            System.setTextColor(C_RED, C_BG);
-            System.drawString("Set Clock!", rx - 30, (IS_TINY ? 92 : 134) + oy, 1);
-        }
+        // Day / Night status badge with Sun or Moon icon
+        var badgeY = IS_TINY ? 93 : 135;
+        if (isDay) drawSunIcon(rx - 32, badgeY + 3 + oy, 3);
+        else drawMoonIcon(rx - 32, badgeY + 3 + oy, 4, TH.bg);
+        System.setTextColor(dnCol, TH.bg);
+        System.drawString(dnBadge, rx - 22, badgeY + oy, 1);
     } else {
-        var r = Math.min(84, Math.floor(Math.min(SW - 30, availH - 74) / 2));
+        var r = Math.min(84, Math.floor(Math.min(SW - 30, availH - 76) / 2));
         var cx = Math.floor(SW / 2);
         var cy = 32 + r;
         drawCompassWheel(cx, cy, r, sunAz, qibla, oy);
 
         var degY = cy + r + 10;
-        drawBigDegrees(degDisplay, cx, degY, C_PRIMARY);
+        drawBigDegrees(degDisplay, cx, degY, TH.degCol);
 
-        System.setTextColor(instCol, C_BG);
+        System.setTextColor(instCol, TH.bg);
         System.drawString(instText, cx - Math.floor(instText.length * 3), degY + 28, 1);
 
         var nInfo = "From N: " + Math.round(qibla) + " | " + STATE.locationName;
-        System.setTextColor(C_MUTED, C_BG);
+        System.setTextColor(TH.muted, TH.bg);
         System.drawString(nInfo, cx - Math.floor(nInfo.length * 3), degY + 42, 1);
 
-        if (STATE.sunMode && !isClockValid()) {
-            System.setTextColor(C_RED, C_BG);
-            System.drawString("Set Clock in Location!", cx - 66, degY + 56, 1);
-        }
+        var badgeY2 = degY + 56;
+        if (isDay) drawSunIcon(cx - 32, badgeY2 + 3, 3);
+        else drawMoonIcon(cx - 32, badgeY2 + 3, 4, TH.bg);
+        System.setTextColor(dnCol, TH.bg);
+        System.drawString(dnBadge, cx - 22, badgeY2, 1);
     }
 
+    // 3-Button Footer: [< Loc] | [SUN / NORTH] | [Thm:AUTO]
     var barY = SH - ftrH;
-    var half = Math.floor(SW / 2);
+    var w3 = Math.floor(SW / 3);
     System.fillRect(0, barY + oy, SW, ftrH, C_BAR);
-    System.fillRect(half, barY + 3 + oy, 1, ftrH - 6, C_MUTED);
+    System.fillRect(w3, barY + 3 + oy, 1, ftrH - 6, TH.muted);
+    System.fillRect(w3 * 2, barY + 3 + oy, 1, ftrH - 6, TH.muted);
+
     System.setTextColor(C_WHITE, C_BAR);
-    System.drawString("< Location", Math.floor((half - 60) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
+    System.drawString("< Loc", Math.floor((w3 - 30) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
+
     System.setTextColor(C_ACCENT, C_BAR);
-    var mLbl = STATE.sunMode ? "Mode: SUN" : "Mode: NORTH";
-    System.drawString(mLbl, half + Math.floor((half - mLbl.length * 6) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
+    var mLbl = STATE.sunMode ? "SUN" : "NORTH";
+    System.drawString(mLbl, w3 + Math.floor((w3 - mLbl.length * 6) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
+
+    System.setTextColor(C_TAB_TEXT, C_BAR);
+    var thLbl = (STATE.themeMode === "auto") ? "Thm:Auto" : ((STATE.themeMode === "day") ? "Thm:Day" : "Thm:Ngt");
+    System.drawString(thLbl, w3 * 2 + Math.floor((SW - w3 * 2 - thLbl.length * 6) / 2), barY + (IS_TINY ? 5 : 9) + oy, 1);
 }
 
-// --- Overlay 1: Dropdown Modal (with fast page jump & A-Z letter jump) ---
+// --- Overlays (Theme-aware) ---
 function getDropdownCount() {
     return (STATE.modalMode === "country") ? COUNTRIES.length : CUR_CITIES.length;
 }
@@ -932,14 +995,13 @@ function drawDropdownOverlay(oy) {
     var hdrH = IS_TINY ? 20 : 26;
     var ftrH = IS_TINY ? 20 : 26;
 
-    System.fillRect(0, oy, SW, hdrH, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
+    System.fillRect(0, oy, SW, hdrH, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
     System.drawString(title, Math.floor(SW / 2) - Math.floor(title.length * 3), (IS_TINY ? 6 : 9) + oy, 1);
 
     var listTop = hdrH + 1;
     var rowH = IS_TINY ? 18 : 26;
-    var listBottom = SH - ftrH;
-    var visRows = Math.floor((listBottom - listTop) / rowH);
+    var visRows = Math.floor((SH - ftrH - listTop) / rowH);
 
     if (STATE.modalCursor < STATE.modalScroll) STATE.modalScroll = STATE.modalCursor;
     if (STATE.modalCursor >= STATE.modalScroll + visRows) STATE.modalScroll = STATE.modalCursor - visRows + 1;
@@ -949,10 +1011,10 @@ function drawDropdownOverlay(oy) {
         if (idx >= count) break;
         var ry = listTop + i * rowH;
         var isCur = (idx === STATE.modalCursor);
-        var rbg = isCur ? C_FOCUS : C_MODAL_BG;
-        var rfg = isCur ? C_WHITE : C_TEXT;
+        var rbg = isCur ? C_FOCUS : TH.modalBg;
+        var rfg = isCur ? C_WHITE : TH.text;
         System.fillRect(0, ry + oy, SW, rowH - 1, rbg);
-        System.fillRect(0, ry + rowH - 1 + oy, SW, 1, C_BG);
+        System.fillRect(0, ry + rowH - 1 + oy, SW, 1, TH.border);
         System.setTextColor(rfg, rbg);
         System.drawString(getDropdownItem(idx), 8, ry + (IS_TINY ? 5 : 6) + oy, IS_TINY ? 1 : 2);
     }
@@ -964,18 +1026,16 @@ function drawDropdownOverlay(oy) {
     for (var a = 0; a < 6; a++) {
         var ax = a * bw;
         var aw = (a === 5) ? (SW - ax) : bw;
-        if (a > 0) System.fillRect(ax, barY + 3 + oy, 1, ftrH - 6, C_MUTED);
+        if (a > 0) System.fillRect(ax, barY + 3 + oy, 1, ftrH - 6, TH.muted);
         System.setTextColor((a === 5) ? C_ACCENT : C_WHITE, C_BAR);
         System.drawString(acts[a], ax + Math.floor((aw - acts[a].length * 6) / 2), barY + (IS_TINY ? 6 : 8) + oy, 1);
     }
 }
 
-// --- Overlay 2: Custom Coordinates Keypad ---
 var KEYPAD_KEYS = ["1","2","3","4","5","6","7","8","9",".","0","-","Del","Lat/Lng","Cancel","Save"];
 
 function getKeypadRect(idx) {
-    var col = idx % 4;
-    var row = Math.floor(idx / 4);
+    var col = idx % 4, row = Math.floor(idx / 4);
     var topY = IS_TINY ? 53 : (IS_LANDSCAPE ? 84 : 108);
     var botY = SH - (IS_TINY ? 3 : 8);
     var gap = IS_TINY ? 2 : 4;
@@ -986,8 +1046,8 @@ function getKeypadRect(idx) {
 
 function drawCoordsOverlay(oy) {
     var hdrH = IS_TINY ? 18 : 24;
-    System.fillRect(0, oy, SW, hdrH, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
+    System.fillRect(0, oy, SW, hdrH, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
     System.drawString("Custom Coordinates", Math.floor(SW / 2) - 54, (IS_TINY ? 5 : 8) + oy, 1);
 
     var boxW = Math.floor((SW - 26) / 2);
@@ -999,32 +1059,31 @@ function drawCoordsOverlay(oy) {
     ];
     for (var b = 0; b < 2; b++) {
         var act = (STATE.editField === b);
-        System.fillRect(boxes[b].x, boxes[b].y + oy, boxW, boxH, C_WHITE);
-        drawBoxOutline(boxes[b].x, boxes[b].y + oy, boxW, boxH, act ? C_FOCUS : C_BORDER);
-        System.setTextColor(act ? C_FOCUS : C_MUTED, C_WHITE);
+        System.fillRect(boxes[b].x, boxes[b].y + oy, boxW, boxH, TH.card);
+        drawBoxOutline(boxes[b].x, boxes[b].y + oy, boxW, boxH, act ? C_FOCUS : TH.border);
+        System.setTextColor(act ? C_FOCUS : TH.muted, TH.card);
         System.drawString(boxes[b].lbl, boxes[b].x + 4, boxes[b].y + 3 + oy, 1);
-        System.setTextColor(C_TEXT, C_WHITE);
+        System.setTextColor(TH.text, TH.card);
         System.drawString(boxes[b].val + (act ? "_" : ""), boxes[b].x + 5, boxes[b].y + (IS_TINY ? 15 : 18) + oy, IS_TINY ? 1 : 2);
     }
 
     if (STATE.editErr && !IS_TINY) {
-        System.setTextColor(C_RED, C_MODAL_BG);
+        System.setTextColor(C_RED, TH.modalBg);
         System.drawString(STATE.editErr, 12, boxY + boxH + 4 + oy, 1);
     }
 
     for (var k = 0; k < 16; k++) {
         var r = getKeypadRect(k);
         var lbl = KEYPAD_KEYS[k];
-        var bg = (k === 15) ? C_PRIMARY : ((k === 14) ? C_BAR : ((k === 12 || k === 13) ? C_BG : C_WHITE));
-        var fg = (k === 15) ? C_ACCENT : ((k === 14) ? C_WHITE : C_TEXT);
+        var bg = (k === 15) ? TH.hdr : ((k === 14) ? C_BAR : ((k === 12 || k === 13) ? TH.bg : TH.card));
+        var fg = (k === 15) ? C_ACCENT : ((k === 14) ? C_WHITE : TH.text);
         System.fillRect(r.x, r.y + oy, r.w, r.h, bg);
-        drawBoxOutline(r.x, r.y + oy, r.w, r.h, C_BORDER);
+        drawBoxOutline(r.x, r.y + oy, r.w, r.h, TH.border);
         System.setTextColor(fg, bg);
         System.drawString(lbl, r.x + Math.floor((r.w - lbl.length * 6) / 2), r.y + Math.floor((r.h - 8) / 2) + oy, 1);
     }
 }
 
-// --- Overlay 3: Manual UTC Time Setup ---
 function getTimeStepperRows() {
     var top = IS_TINY ? 21 : 34;
     var rowH = IS_TINY ? 20 : (IS_LANDSCAPE ? 30 : 38);
@@ -1040,8 +1099,8 @@ function getTimeStepperRows() {
 function drawTimeOverlay(oy) {
     var hdrH = IS_TINY ? 18 : 24;
     var ftrH = IS_TINY ? 20 : 28;
-    System.fillRect(0, oy, SW, hdrH, C_PRIMARY);
-    System.setTextColor(C_WHITE, C_PRIMARY);
+    System.fillRect(0, oy, SW, hdrH, TH.hdr);
+    System.setTextColor(C_WHITE, TH.hdr);
     System.drawString("Set UTC Time", Math.floor(SW / 2) - 36, (IS_TINY ? 5 : 8) + oy, 1);
 
     var rows = getTimeStepperRows();
@@ -1049,24 +1108,24 @@ function drawTimeOverlay(oy) {
     for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
         var isFoc = (STATE.focusIndex === i);
-        System.fillRect(10, r.y + oy, btnW, r.h, C_WHITE);
-        drawBoxOutline(10, r.y + oy, btnW, r.h, C_BORDER);
-        System.setTextColor(C_TEXT, C_WHITE);
+        System.fillRect(10, r.y + oy, btnW, r.h, TH.card);
+        drawBoxOutline(10, r.y + oy, btnW, r.h, TH.border);
+        System.setTextColor(TH.text, TH.card);
         System.drawString("-", 10 + Math.floor(btnW / 2) - 3, r.y + Math.floor((r.h - 8) / 2) + oy, 1);
 
         var midX = 14 + btnW;
         var midW = SW - 28 - 2 * btnW;
-        System.fillRect(midX, r.y + oy, midW, r.h, isFoc ? C_FOCUS : C_WHITE);
-        drawBoxOutline(midX, r.y + oy, midW, r.h, isFoc ? C_FOCUS : C_BORDER);
-        System.setTextColor(isFoc ? C_WHITE : C_MUTED, isFoc ? C_FOCUS : C_WHITE);
+        System.fillRect(midX, r.y + oy, midW, r.h, isFoc ? C_FOCUS : TH.card);
+        drawBoxOutline(midX, r.y + oy, midW, r.h, isFoc ? C_FOCUS : TH.border);
+        System.setTextColor(isFoc ? C_WHITE : TH.muted, isFoc ? C_FOCUS : TH.card);
         System.drawString(r.lbl + ":", midX + 5, r.y + Math.floor((r.h - 8) / 2) + oy, 1);
-        System.setTextColor(isFoc ? C_ACCENT : C_PRIMARY, isFoc ? C_FOCUS : C_WHITE);
+        System.setTextColor(isFoc ? C_ACCENT : TH.degCol, isFoc ? C_FOCUS : TH.card);
         System.drawString(r.val, midX + midW - r.val.length * 6 - 5, r.y + Math.floor((r.h - 8) / 2) + oy, 1);
 
         var px = SW - 10 - btnW;
-        System.fillRect(px, r.y + oy, btnW, r.h, C_WHITE);
-        drawBoxOutline(px, r.y + oy, btnW, r.h, C_BORDER);
-        System.setTextColor(C_TEXT, C_WHITE);
+        System.fillRect(px, r.y + oy, btnW, r.h, TH.card);
+        drawBoxOutline(px, r.y + oy, btnW, r.h, TH.border);
+        System.setTextColor(TH.text, TH.card);
         System.drawString("+", px + Math.floor(btnW / 2) - 3, r.y + Math.floor((r.h - 8) / 2) + oy, 1);
     }
 
@@ -1075,14 +1134,19 @@ function drawTimeOverlay(oy) {
     System.fillRect(0, barY + oy, SW, ftrH, C_BAR);
     System.setTextColor(C_WHITE, C_BAR);
     System.drawString("Cancel", Math.floor((half - 36) / 2), barY + (IS_TINY ? 6 : 10) + oy, 1);
-    System.fillRect(half, barY + 3 + oy, 1, ftrH - 6, C_MUTED);
+    System.fillRect(half, barY + 3 + oy, 1, ftrH - 6, TH.muted);
     System.setTextColor(C_ACCENT, C_BAR);
     System.drawString("Apply UTC", half + Math.floor((half - 54) / 2), barY + (IS_TINY ? 6 : 10) + oy, 1);
 }
 
 // --- Render Dispatcher ---
 function renderFrame() {
-    var bg = (STATE.overlay !== null) ? C_MODAL_BG : C_BG;
+    var sunPos = calcSunPos(STATE.lat, STATE.lng);
+    var isDay = isAstronomicalDay(sunPos);
+    var wantNight = (STATE.themeMode === "night") || (STATE.themeMode === "auto" && !isDay);
+    applyThemePalette(wantNight);
+
+    var bg = (STATE.overlay !== null) ? TH.modalBg : TH.bg;
     if (useSprite) {
         for (var s = 0; s < SLICES; s++) {
             var sliceY = s * SLICE_H;
@@ -1093,7 +1157,7 @@ function renderFrame() {
             else if (STATE.overlay === "time") drawTimeOverlay(-sliceY);
             else if (STATE.screen === "tip") drawTipScreen(-sliceY);
             else if (STATE.screen === "location") drawLocationScreen(-sliceY);
-            else drawCompassScreen(-sliceY);
+            else drawCompassScreen(-sliceY, sunPos, isDay);
             System.bindSprite(false);
             System.pushSprite(0, sliceY);
         }
@@ -1104,20 +1168,18 @@ function renderFrame() {
         else if (STATE.overlay === "time") drawTimeOverlay(0);
         else if (STATE.screen === "tip") drawTipScreen(0);
         else if (STATE.screen === "location") drawLocationScreen(0);
-        else drawCompassScreen(0);
+        else drawCompassScreen(0, sunPos, isDay);
     }
 }
 
-// --- Actions ---
+// --- Modal & Action Logic ---
 function openDropdown(mode) {
     STATE.modalMode = mode;
     STATE.overlay = "dropdown";
     var count = getDropdownCount();
     STATE.modalCursor = (mode === "country") ? STATE.countryIdx : STATE.cityIdx;
     if (STATE.modalCursor >= count) STATE.modalCursor = 0;
-    var hdrH = IS_TINY ? 20 : 26;
-    var ftrH = IS_TINY ? 20 : 26;
-    var rowH = IS_TINY ? 18 : 26;
+    var hdrH = IS_TINY ? 20 : 26, ftrH = IS_TINY ? 20 : 26, rowH = IS_TINY ? 18 : 26;
     var visRows = Math.floor((SH - hdrH - ftrH - 1) / rowH);
     STATE.modalScroll = Math.max(0, STATE.modalCursor - Math.floor(visRows / 2));
 }
@@ -1209,10 +1271,8 @@ function handleKeypadChar(ch) {
 // --- Touch Handling ---
 function handleTap(tx, ty) {
     if (STATE.overlay === "dropdown") {
-        var ftrH = IS_TINY ? 20 : 26;
-        var hdrH = IS_TINY ? 20 : 26;
-        var barY = SH - ftrH;
-        var count = getDropdownCount();
+        var ftrH = IS_TINY ? 20 : 26, hdrH = IS_TINY ? 20 : 26;
+        var barY = SH - ftrH, count = getDropdownCount();
         if (ty >= barY) {
             var btn = Math.floor(tx / Math.floor(SW / 6));
             if (btn === 0) STATE.overlay = null;
@@ -1237,14 +1297,9 @@ function handleTap(tx, ty) {
     }
 
     if (STATE.overlay === "coords") {
-        var hdrH2 = IS_TINY ? 18 : 24;
-        var boxW = Math.floor((SW - 26) / 2);
-        var boxH = IS_TINY ? 28 : (IS_LANDSCAPE ? 36 : 44);
-        var boxY = hdrH2 + 3;
-        if (ty >= boxY && ty <= boxY + boxH) {
-            STATE.editField = (tx < 13 + boxW) ? 0 : 1;
-            return true;
-        }
+        var hdrH2 = IS_TINY ? 18 : 24, boxW = Math.floor((SW - 26) / 2);
+        var boxH = IS_TINY ? 28 : (IS_LANDSCAPE ? 36 : 44), boxY = hdrH2 + 3;
+        if (ty >= boxY && ty <= boxY + boxH) { STATE.editField = (tx < 13 + boxW) ? 0 : 1; return true; }
         for (var k = 0; k < 16; k++) {
             var r = getKeypadRect(k);
             if (tx >= r.x && tx <= r.x + r.w && ty >= r.y && ty <= r.y + r.h) {
@@ -1265,10 +1320,7 @@ function handleTap(tx, ty) {
                         saveState();
                         STATE.overlay = null;
                     }
-                } else {
-                    handleKeypadChar(key);
-                    STATE.editErr = "";
-                }
+                } else { handleKeypadChar(key); STATE.editErr = ""; }
                 return true;
             }
         }
@@ -1282,8 +1334,7 @@ function handleTap(tx, ty) {
             else applyManualTime();
             return true;
         }
-        var rows = getTimeStepperRows();
-        var btnW = IS_TINY ? 36 : 44;
+        var rows = getTimeStepperRows(), btnW = IS_TINY ? 36 : 44;
         for (var i = 0; i < rows.length; i++) {
             var rw = rows[i];
             if (ty >= rw.y && ty <= rw.y + rw.h) {
@@ -1300,7 +1351,11 @@ function handleTap(tx, ty) {
 
     if (STATE.screen === "location") {
         var fH = IS_TINY ? 19 : 24;
-        if (ty >= SH - fH && tx < Math.floor(SW / 3)) { STATE.screen = "tip"; return true; }
+        if (ty >= SH - fH) {
+            if (tx < Math.floor(SW / 2)) STATE.screen = "tip";
+            else cycleThemeMode();
+            return true;
+        }
         var btns = getLocButtons();
         for (var b = 0; b < btns.length; b++) {
             var br = btns[b];
@@ -1316,8 +1371,10 @@ function handleTap(tx, ty) {
     if (STATE.screen === "compass") {
         var ftrH3 = IS_TINY ? 18 : 26;
         if (ty >= SH - ftrH3) {
-            if (tx < Math.floor(SW / 2)) STATE.screen = "location";
-            else STATE.sunMode = !STATE.sunMode;
+            var w3 = Math.floor(SW / 3);
+            if (tx < w3) STATE.screen = "location";
+            else if (tx < w3 * 2) STATE.sunMode = !STATE.sunMode;
+            else cycleThemeMode();
             return true;
         }
         return false;
@@ -1367,31 +1424,29 @@ function handleNav(dir, click, keyChar) {
         if (click) { applyManualTime(); return true; }
         return false;
     }
+    if (keyChar === "t" || keyChar === "T") { cycleThemeMode(); return true; }
     if (STATE.screen === "tip") {
         if (click || dir === "right") { STATE.screen = "location"; return true; }
         return false;
     }
     if (STATE.screen === "location") {
-        if (dir === "up" || dir === "left") {
-            STATE.focusIndex = (STATE.focusIndex + 5) % 6;
-            return true;
-        }
-        if (dir === "down" || dir === "right") {
-            STATE.focusIndex = (STATE.focusIndex + 1) % 6;
-            return true;
-        }
+        if (dir === "up" || dir === "left") { STATE.focusIndex = (STATE.focusIndex + 5) % 6; return true; }
+        if (dir === "down" || dir === "right") { STATE.focusIndex = (STATE.focusIndex + 1) % 6; return true; }
         if (click) { activateLocationButton(STATE.focusIndex); return true; }
         return false;
     }
     if (STATE.screen === "compass") {
         if (dir === "left") { STATE.screen = "location"; return true; }
-        if (click || dir === "up" || dir === "down") { STATE.sunMode = !STATE.sunMode; return true; }
+        if (click || dir === "up" || dir === "down" || keyChar === "m" || keyChar === "M") {
+            STATE.sunMode = !STATE.sunMode;
+            return true;
+        }
         return false;
     }
     return false;
 }
 
-// --- Initialization & Main Loop ---
+// --- Init & Main Loop ---
 initCountryIndex();
 loadSavedState();
 
