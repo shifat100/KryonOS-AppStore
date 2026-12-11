@@ -17,10 +17,10 @@
       "packageName": "com.kryonos.calculator"
     },
     "Mobimoon": {
-      "packageName": "com.kryonos.mobimoon",
+      "packageName": "com.shifat100.mobimoon",
       "api": 3,
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Mobimoon/app.json",
-      "meta_sha256": "7fde0de09a1b40d524b5fd46fa8063363a3557396dedc26eb6d2a230332f6c2b",
+      "meta_sha256": "b630473ac8d59a6bca9c865f4dc415f6f6e3e5d13749d0fa61788e2c0b64ca22",
       "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/utilities/Mobimoon/main.js",
       "app_sha256": "50a0f51f3e849a72c06179180b89c7532ffbff140808f797959f9600a11085a0"
     },
