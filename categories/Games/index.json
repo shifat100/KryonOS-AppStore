@@ -8,6 +8,14 @@
       "api": 1,
       "packageName": "com.kryonos.2dendlessrunner"
     },
+    "Royal Battle Chess": {
+      "packageName": "com.shifat100.royalchess",
+      "api": 3,
+      "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/battle-chess/app.json",
+      "meta_sha256": "583df266f6a9de76a99cf66d3616f217fd49205697cff5aa2e0dde35fb49329d",
+      "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/battle-chess/main.js",
+      "app_sha256": "22704dacc7c2168dca02cf97c5c7c02aa4dba60c525ce7da92b07a63b8b8cdc7"
+    },
     "Bubble Pop": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/bubble-pop/app.json",
       "meta_sha256": "c85c93496b2fb636ca503f5ea26adc07ee82784266a3ec259219b1b46f82e470",
