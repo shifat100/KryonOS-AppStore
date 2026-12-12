@@ -1,5 +1,5 @@
 // Royal Battle Chess for KryonOS v3.0.0 (API Level 3)
-// Fixed & Upgraded 2D + 3D Staunton Piece Models | Full Touch Control (No Softbar)
+// Crisp 16x16 Staunton 2D Sprites + Clean Non-Intersecting 3D Models | Full Touch Control (No Softbar)
 // Default: 2D Classic | Switchable: 3D Battle | Modes: 1 vs COM (Hint) & 2 Player (No Hint, Toggleable Move Guide)
 // Pure ES5.1 (Duktape compatible) | 240x320 CYD, 320x240 T-Deck Plus, 240x135 Cardputer
 
@@ -43,28 +43,28 @@ var C_SQ_CHK   = System.color(225, 58, 48);
 var C_WOOD_TOP = System.color(82, 56, 36);
 var C_WOOD_SD  = System.color(52, 34, 22);
 
-// 2D Piece Colors
-var C_2D_W_FILL = System.color(252, 246, 234);
-var C_2D_W_EDGE = System.color(30, 26, 22);
-var C_2D_W_DET  = System.color(75, 66, 56);
-var C_2D_B_FILL = System.color(38, 40, 46);
-var C_2D_B_EDGE = System.color(12, 12, 16);
-var C_2D_B_DET  = System.color(205, 210, 220);
+// 2D Sprite Colors
+var C_2D_W_EDGE = System.color(28, 24, 20);
+var C_2D_W_FILL = System.color(252, 247, 236);
+var C_2D_W_DET  = System.color(190, 178, 156);
+var C_2D_B_EDGE = System.color(10, 10, 14);
+var C_2D_B_FILL = System.color(42, 44, 52);
+var C_2D_B_DET  = System.color(185, 192, 205);
 
 // 5-Step 3D Directional Shading Palettes
 var P_COL_W = [
     System.color(255, 250, 240),
     System.color(240, 230, 212),
     System.color(214, 202, 182),
-    System.color(182, 170, 150),
-    System.color(142, 130, 112)
+    System.color(180, 168, 148),
+    System.color(136, 124, 106)
 ];
 var P_COL_B = [
-    System.color(118, 124, 138),
-    System.color(88, 92, 106),
-    System.color(64, 68, 78),
-    System.color(42, 44, 52),
-    System.color(24, 26, 32)
+    System.color(122, 128, 142),
+    System.color(92, 96, 110),
+    System.color(66, 70, 82),
+    System.color(44, 46, 56),
+    System.color(24, 26, 34)
 ];
 var P_COL_GOLD = [
     System.color(255, 230, 130),
@@ -923,7 +923,7 @@ function confirmPromotion(idx) {
 }
 
 // ============================================================================
-// 3D STAUNTON CHARACTER MODELS (With Per-Quad Depth Sorting & Closed Solids)
+// CLEAN NON-INTERSECTING 3D STAUNTON MODELS + PER-QUAD DEPTH SORTING
 // ============================================================================
 var drawTris = [];
 var drawLines = [];
@@ -943,29 +943,30 @@ function pushLn(x0, y0, x1, y1, col) {
     drawLines.push({ x0: x0, y0: y0, x1: x1, y1: y1, minY: mn, maxY: mx, col: col });
 }
 
-function makeQuad(vArr, i0, i1, i2, i3, nx, ny, nz, acc) {
+function makeQuad(vArr, i0, i1, i2, i3, nx, ny, nz, acc, shadeOff) {
     var qx = (vArr[i0*3] + vArr[i1*3] + vArr[i2*3] + vArr[i3*3]) * 0.25;
     var qy = (vArr[i0*3+1] + vArr[i1*3+1] + vArr[i2*3+1] + vArr[i3*3+1]) * 0.25;
     var qz = (vArr[i0*3+2] + vArr[i1*3+2] + vArr[i2*3+2] + vArr[i3*3+2]) * 0.25;
-    return { i0: i0, i1: i1, i2: i2, i3: i3, qx: qx, qy: qy, qz: qz, nx: nx, ny: ny, nz: nz, acc: acc || 0 };
+    return { i0: i0, i1: i1, i2: i2, i3: i3, qx: qx, qy: qy, qz: qz, nx: nx, ny: ny, nz: nz, acc: acc || 0, shOff: shadeOff || 0 };
 }
 
-// Solid closed 6-face tapered box (includes bottom cap so overhangs never have holes)
-function addSolidBox(vArr, qArr, cx, y0, y1, cz0, cz1, hx0, hz0, hx1, hz1, accent) {
+// Skewed/tapered solid box (supports Knight arched slices cleanly with zero intersection)
+function addSkewedBox(vArr, qArr, x0, x1, y0, y1, z0Min, z0Max, z1Min, z1Max, hx0, hx1, accent) {
     var base = Math.floor(vArr.length / 3);
-    vArr.push(cx - hx0, y0, cz0 + hz0); // 0: FBL
-    vArr.push(cx + hx0, y0, cz0 + hz0); // 1: FBR
-    vArr.push(cx + hx0, y0, cz0 - hz0); // 2: BBR
-    vArr.push(cx - hx0, y0, cz0 - hz0); // 3: BBL
-    vArr.push(cx - hx1, y1, cz1 + hz1); // 4: FTL
-    vArr.push(cx + hx1, y1, cz1 + hz1); // 5: FTR
-    vArr.push(cx + hx1, y1, cz1 - hz1); // 6: BTR
-    vArr.push(cx - hx1, y1, cz1 - hz1); // 7: BTL
+    vArr.push(x0 - hx0, y0, z0Max); // 0: FBL
+    vArr.push(x0 + hx0, y0, z0Max); // 1: FBR
+    vArr.push(x0 + hx0, y0, z0Min); // 2: BBR
+    vArr.push(x0 - hx0, y0, z0Min); // 3: BBL
+    vArr.push(x1 - hx1, y1, z1Max); // 4: FTL
+    vArr.push(x1 + hx1, y1, z1Max); // 5: FTR
+    vArr.push(x1 + hx1, y1, z1Min); // 6: BTR
+    vArr.push(x1 - hx1, y1, z1Min); // 7: BTL
 
     var dy = y1 - y0;
-    var dzF = (cz1 + hz1) - (cz0 + hz0);
-    var dzB = (cz1 - hz1) - (cz0 - hz0);
-    var dxR = hx1 - hx0;
+    var dzF = z1Max - z0Max;
+    var dzB = z1Min - z0Min;
+    var dxR = (x1 + hx1) - (x0 + hx0);
+    var dxL = (x1 - hx1) - (x0 - hx0);
 
     function normVec(nx, ny, nz) {
         var ln = FastMath.sqrt(nx*nx + ny*ny + nz*nz) || 1;
@@ -975,14 +976,18 @@ function addSolidBox(vArr, qArr, cx, y0, y1, cz0, cz1, hx0, hz0, hx1, hz1, accen
     var nF = normVec(0, -dzF, dy);
     var nR = normVec(dy, -dxR, 0);
     var nB = normVec(0, dzB, -dy);
-    var nL = normVec(-dy, -dxR, 0);
+    var nL = normVec(-dy, dxL, 0);
 
-    qArr.push(makeQuad(vArr, base+0, base+1, base+5, base+4, nF[0], nF[1], nF[2], accent)); // +Z
-    qArr.push(makeQuad(vArr, base+1, base+2, base+6, base+5, nR[0], nR[1], nR[2], accent)); // +X
-    qArr.push(makeQuad(vArr, base+2, base+3, base+7, base+6, nB[0], nB[1], nB[2], accent)); // -Z
-    qArr.push(makeQuad(vArr, base+3, base+0, base+4, base+7, nL[0], nL[1], nL[2], accent)); // -X
-    qArr.push(makeQuad(vArr, base+4, base+5, base+6, base+7, 0,  1, 0, accent));             // +Y
-    qArr.push(makeQuad(vArr, base+3, base+2, base+1, base+0, 0, -1, 0, accent));             // -Y
+    qArr.push(makeQuad(vArr, base+0, base+1, base+5, base+4, nF[0], nF[1], nF[2], accent, 0));
+    qArr.push(makeQuad(vArr, base+1, base+2, base+6, base+5, nR[0], nR[1], nR[2], accent, 0));
+    qArr.push(makeQuad(vArr, base+2, base+3, base+7, base+6, nB[0], nB[1], nB[2], accent, 0));
+    qArr.push(makeQuad(vArr, base+3, base+0, base+4, base+7, nL[0], nL[1], nL[2], accent, 0));
+    qArr.push(makeQuad(vArr, base+4, base+5, base+6, base+7, 0,  1, 0, accent, 0));
+    qArr.push(makeQuad(vArr, base+3, base+2, base+1, base+0, 0, -1, 0, accent, 0));
+}
+
+function addSolidBox(vArr, qArr, cx, y0, y1, cz, hx, hz, accent) {
+    addSkewedBox(vArr, qArr, cx, cx, y0, y1, cz - hz, cz + hz, cz - hz, cz + hz, hx, hx, accent);
 }
 
 function addLatheProfile(vArr, qArr, rings, sides, capTop, accent) {
@@ -1004,6 +1009,8 @@ function addLatheProfile(vArr, qArr, rings, sides, capTop, accent) {
         var nLen = FastMath.sqrt(dy * dy + dr * dr) || 1;
         var nRad = dy / nLen;
         var nY = -dr / nLen;
+        // Darken bottom base ring slightly so White pieces contrast sharply on White squares
+        var shOff = (k === 0) ? 1 : 0;
 
         for (i = 0; i < sides; i++) {
             var ni = (i + 1) % sides;
@@ -1014,17 +1021,17 @@ function addLatheProfile(vArr, qArr, rings, sides, capTop, accent) {
             var b1 = base + k * sides + ni;
             var t0 = base + (k + 1) * sides + i;
             var t1 = base + (k + 1) * sides + ni;
-            qArr.push(makeQuad(vArr, b0, b1, t1, t0, nx, nY, nz, accent));
+            qArr.push(makeQuad(vArr, b0, b1, t1, t0, nx, nY, nz, accent, shOff));
         }
     }
 
     if (capTop && rings[rCount - 1][1] > 0.02) {
         var topStart = base + (rCount - 1) * sides;
         if (sides === 6) {
-            qArr.push(makeQuad(vArr, topStart+0, topStart+1, topStart+2, topStart+3, 0, 1, 0, accent));
-            qArr.push(makeQuad(vArr, topStart+3, topStart+4, topStart+5, topStart+0, 0, 1, 0, accent));
+            qArr.push(makeQuad(vArr, topStart+0, topStart+1, topStart+2, topStart+3, 0, 1, 0, accent, 0));
+            qArr.push(makeQuad(vArr, topStart+3, topStart+4, topStart+5, topStart+0, 0, 1, 0, accent, 0));
         } else if (sides === 4) {
-            qArr.push(makeQuad(vArr, topStart+0, topStart+1, topStart+2, topStart+3, 0, 1, 0, accent));
+            qArr.push(makeQuad(vArr, topStart+0, topStart+1, topStart+2, topStart+3, 0, 1, 0, accent, 0));
         }
     }
 }
@@ -1033,75 +1040,73 @@ var PIECE_TEMPLATES = [null];
 function buildPieceTemplates() {
     var v, q;
 
-    // 1: PAWN (Clean stepped pedestal + slender stem + collar + rounded ball head)
+    // 1: PAWN - Clean smooth lathe pedestal, stem, collar, round head
     v = []; q = [];
     addLatheProfile(v, q, [
-        [0.00, 0.33], [0.08, 0.33], [0.16, 0.22],
-        [0.44, 0.11], [0.50, 0.19], [0.55, 0.12],
-        [0.64, 0.20], [0.76, 0.20], [0.85, 0.11]
+        [0.00, 0.34], [0.08, 0.34], [0.16, 0.23],
+        [0.44, 0.12], [0.50, 0.19], [0.55, 0.13],
+        [0.64, 0.21], [0.76, 0.21], [0.86, 0.11]
     ], 6, true, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 2: KNIGHT (Pedestal + arched chest + neck + downward-sloped muzzle + mane + 2 ears)
+    // 2: KNIGHT - 4 Strictly Stacked Non-Intersecting Arched Slices (zero polygon clipping!)
     v = []; q = [];
-    addLatheProfile(v, q, [[0.00, 0.35], [0.09, 0.35], [0.18, 0.24]], 6, true, 0);
-    // Chest/body
-    addSolidBox(v, q, 0, 0.16, 0.52, -0.02, -0.02, 0.18, 0.20, 0.14, 0.16, 0);
-    // Neck rising slightly forward
-    addSolidBox(v, q, 0, 0.50, 0.84, -0.02, 0.04, 0.14, 0.16, 0.12, 0.14, 0);
-    // Crown of head
-    addSolidBox(v, q, 0, 0.80, 1.02, 0.04, 0.03, 0.11, 0.15, 0.09, 0.12, 0);
-    // Muzzle/snout sloping forward & slightly downward (classic horse head!)
-    addSolidBox(v, q, 0, 0.72, 0.94, 0.16, 0.28, 0.08, 0.10, 0.055, 0.075, 0);
-    // Mane crest down back of neck
-    addSolidBox(v, q, 0, 0.26, 0.94, -0.17, -0.11, 0.035, 0.055, 0.025, 0.045, 0);
-    // Two pointed ears
-    addSolidBox(v, q, -0.065, 1.00, 1.15, -0.02, -0.02, 0.028, 0.04, 0.012, 0.018, 0);
-    addSolidBox(v, q,  0.065, 1.00, 1.15, -0.02, -0.02, 0.028, 0.04, 0.012, 0.018, 0);
+    addLatheProfile(v, q, [[0.00, 0.35], [0.08, 0.35], [0.17, 0.25]], 6, true, 0);
+    // Chest (0.17 -> 0.48)
+    addSkewedBox(v, q, 0, 0, 0.17, 0.48, -0.19, 0.19, -0.17, 0.15, 0.16, 0.14, 0);
+    // Arched neck (0.48 -> 0.78)
+    addSkewedBox(v, q, 0, 0, 0.48, 0.78, -0.17, 0.13, -0.12, 0.20, 0.14, 0.12, 0);
+    // Head + forward snout/muzzle (0.78 -> 0.98)
+    addSkewedBox(v, q, 0, 0, 0.78, 0.98, -0.12, 0.29, -0.10, 0.15, 0.11, 0.09, 0);
+    // Ear crown ridge (0.98 -> 1.15)
+    addSkewedBox(v, q, 0, 0, 0.98, 1.15, -0.10, 0.04, -0.06, 0.01, 0.08, 0.03, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 3: BISHOP (Pedestal + tall slender stem + collar + pointed mitre + top orb)
+    // 3: BISHOP - Tall slender stem, collar, smooth mitre cone, bold gold finial orb
     v = []; q = [];
     addLatheProfile(v, q, [
-        [0.00, 0.34], [0.09, 0.34], [0.17, 0.23],
-        [0.58, 0.11], [0.65, 0.21], [0.71, 0.13],
-        [0.92, 0.21], [1.14, 0.06], [1.21, 0.08], [1.27, 0.02]
+        [0.00, 0.34], [0.08, 0.34], [0.17, 0.23],
+        [0.56, 0.12], [0.64, 0.22], [0.70, 0.14],
+        [0.90, 0.22], [1.14, 0.08]
     ], 6, true, 0);
+    addLatheProfile(v, q, [[1.14, 0.07], [1.22, 0.10], [1.29, 0.04]], 4, true, 1);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 4: ROOK (Heavy pedestal + castle tower + flared parapet + 4 clean merlons)
+    // 4: ROOK - Heavy pedestal, castle tower, flared parapet, 4 strictly-above merlons
     v = []; q = [];
     addLatheProfile(v, q, [
-        [0.00, 0.35], [0.09, 0.35], [0.17, 0.24],
-        [0.68, 0.20], [0.78, 0.29], [0.85, 0.29]
+        [0.00, 0.35], [0.08, 0.35], [0.17, 0.25],
+        [0.68, 0.20], [0.78, 0.30], [0.85, 0.30]
     ], 6, true, 0);
-    addSolidBox(v, q, -0.17, 0.84, 1.03,  0.17,  0.17, 0.07, 0.07, 0.07, 0.07, 0);
-    addSolidBox(v, q,  0.17, 0.84, 1.03,  0.17,  0.17, 0.07, 0.07, 0.07, 0.07, 0);
-    addSolidBox(v, q,  0.17, 0.84, 1.03, -0.17, -0.17, 0.07, 0.07, 0.07, 0.07, 0);
-    addSolidBox(v, q, -0.17, 0.84, 1.03, -0.17, -0.17, 0.07, 0.07, 0.07, 0.07, 0);
+    addSolidBox(v, q, -0.16, 0.85, 1.04,  0.16, 0.08, 0.08, 0);
+    addSolidBox(v, q,  0.16, 0.85, 1.04,  0.16, 0.08, 0.08, 0);
+    addSolidBox(v, q,  0.16, 0.85, 1.04, -0.16, 0.08, 0.08, 0);
+    addSolidBox(v, q, -0.16, 0.85, 1.04, -0.16, 0.08, 0.08, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 5: QUEEN (Royal pedestal + waisted body + collar + flared crown + 4 points + gold orb)
+    // 5: QUEEN - Tall royal body, flared coronet, gold royal dome + 4 separate rim points
     v = []; q = [];
     addLatheProfile(v, q, [
-        [0.00, 0.36], [0.10, 0.36], [0.19, 0.24],
-        [0.66, 0.13], [0.75, 0.23], [0.81, 0.16], [1.05, 0.29]
+        [0.00, 0.37], [0.09, 0.37], [0.19, 0.24],
+        [0.66, 0.13], [0.75, 0.23], [0.81, 0.16], [1.04, 0.30]
     ], 6, true, 0);
-    addSolidBox(v, q,  0.21, 1.04, 1.21,  0.00,  0.00, 0.042, 0.042, 0.018, 0.018, 0);
-    addSolidBox(v, q, -0.21, 1.04, 1.21,  0.00,  0.00, 0.042, 0.042, 0.018, 0.018, 0);
-    addSolidBox(v, q,  0.00, 1.04, 1.21,  0.21,  0.21, 0.042, 0.042, 0.018, 0.018, 0);
-    addSolidBox(v, q,  0.00, 1.04, 1.21, -0.21, -0.21, 0.042, 0.042, 0.018, 0.018, 0);
-    addLatheProfile(v, q, [[1.05, 0.09], [1.18, 0.13], [1.30, 0.04]], 4, true, 1);
+    addLatheProfile(v, q, [[1.04, 0.11], [1.16, 0.14], [1.30, 0.05]], 4, true, 1);
+    addSolidBox(v, q,  0.22, 1.04, 1.20,  0.00, 0.055, 0.055, 0);
+    addSolidBox(v, q, -0.22, 1.04, 1.20,  0.00, 0.055, 0.055, 0);
+    addSolidBox(v, q,  0.00, 1.04, 1.20,  0.22, 0.055, 0.055, 0);
+    addSolidBox(v, q,  0.00, 1.04, 1.20, -0.22, 0.055, 0.055, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 6: KING (Tallest pedestal + regal body + collar + crown + 3D gold cross)
+    // 6: KING - Tallest pedestal, broad torso, crown, strictly-stacked 3-part Gold Cross
     v = []; q = [];
     addLatheProfile(v, q, [
-        [0.00, 0.38], [0.11, 0.38], [0.21, 0.26],
-        [0.74, 0.15], [0.84, 0.25], [0.90, 0.18], [1.14, 0.29]
+        [0.00, 0.38], [0.10, 0.38], [0.20, 0.26],
+        [0.74, 0.15], [0.84, 0.25], [0.90, 0.18], [1.12, 0.29]
     ], 6, true, 0);
-    addSolidBox(v, q, 0, 1.14, 1.52, 0, 0, 0.052, 0.052, 0.052, 0.052, 1);
-    addSolidBox(v, q, 0, 1.31, 1.42, 0, 0, 0.16,  0.052, 0.16,  0.052, 1);
+    // 3 non-overlapping tiers for the Cross
+    addSolidBox(v, q, 0, 1.12, 1.26, 0, 0.06, 0.06, 1);
+    addSolidBox(v, q, 0, 1.26, 1.38, 0, 0.17, 0.06, 1);
+    addSolidBox(v, q, 0, 1.38, 1.51, 0, 0.06, 0.06, 1);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 }
 buildPieceTemplates();
@@ -1178,7 +1183,6 @@ function build3DChessScene() {
     var camMat = matMul(rotXMat, rotYMat);
     var projMat = (FM.zNearSign === -1) ? matMul(S_z, camMat) : camMat;
 
-    // Camera-toward direction vector in world space for exact per-quad depth sorting
     var sinPhi = FastMath.sin(camState.phi);
     var camDirX = FastMath.sin(camState.theta) * sinPhi;
     var camDirY = FastMath.cos(camState.phi);
@@ -1437,7 +1441,6 @@ function build3DChessScene() {
                 var crs = (px1 - px0) * (py2 - py0) - (py1 - py0) * (px2 - px0);
                 if (crs * FM.frontCrossSign <= 0) continue;
 
-                // Exact quad center depth toward camera for clean overlapping of battlements/ears/crown
                 var rqx = q.qx * csN - q.qz * snN;
                 var rqz = q.qx * snN + q.qz * csN;
                 var qDepth = rqx * camDirX + q.qy * camDirY + rqz * camDirZ;
@@ -1450,6 +1453,7 @@ function build3DChessScene() {
                     var rnz = q.nx * snN + q.nz * csN;
                     var dot = rnx * 0.40 + q.ny * 0.76 + rnz * 0.50;
                     var shIdx = (dot > 0.55) ? 0 : (dot > 0.22 ? 1 : (dot > -0.10 ? 2 : (dot > -0.42 ? 3 : 4)));
+                    shIdx = Math.min(4, shIdx + q.shOff);
                     fCol = q.acc ? P_COL_GOLD[shIdx] : pal[shIdx];
                 }
                 visibleQuads.push({ d: qDepth, x0: px0, y0: py0, x1: px1, y1: py1, x2: px2, y2: py2, x3: px3, y3: py3, col: fCol });
@@ -1478,178 +1482,176 @@ function build3DChessScene() {
 }
 
 // ============================================================================
-// 2D CLASSIC CHESSBOARD & AUTHENTIC STAUNTON VECTOR PIECES
+// 2D CRISP 16x16 STAUNTON SPRITES (Compiled to RLE horizontal spans at boot)
 // ============================================================================
-function draw2DPiece(cx, cy, sqSize, code, offY) {
-    var isW = (code > 0);
-    var col = isW ? C_2D_W_FILL : C_2D_B_FILL;
-    var edge = isW ? C_2D_W_EDGE : C_2D_B_EDGE;
-    var det = isW ? C_2D_W_DET : C_2D_B_DET;
-    var tp = isW ? code : -code;
-    var r = Math.max(4, Math.floor(sqSize * 0.41));
-    var y = cy - offY;
+var SPRITE_MAPS_2D = [
+    null,
+    // 1: PAWN
+    [
+        "................",
+        "................",
+        "......####......",
+        ".....#WWWW#.....",
+        ".....#WWWW#.....",
+        ".....#WWWD#.....",
+        "......####......",
+        ".....#WWWW#.....",
+        "......#WW#......",
+        "......#WW#......",
+        ".....#WWWW#.....",
+        ".....#WWWD#.....",
+        "....#WWWWWW#....",
+        "...#WWWWWWWW#...",
+        "...##########...",
+        "................"
+    ],
+    // 2: KNIGHT
+    [
+        "................",
+        ".....##.........",
+        "....#WW##.......",
+        "...#WWWWW###....",
+        "...#WWDWWDWWW#..",
+        "..#WWWDWWWWWWW#.",
+        "..#WWWDWWWWW##..",
+        "..#WWWDWWW##....",
+        "...#WWDWWW#.....",
+        "...#WWWWWW#.....",
+        "...#WWWWWWW#....",
+        "..#WWWWWWWWWD#..",
+        "..#WWWWWWWWWW#..",
+        "..#WWWWWWWWWD#..",
+        "..############..",
+        "................"
+    ],
+    // 3: BISHOP
+    [
+        "................",
+        "......####......",
+        "......#WW#......",
+        ".....######.....",
+        "....#WWWWWW#....",
+        "...#WWWWDDWW#...",
+        "...#WWWDDWWW#...",
+        "...#WWDDWWWW#...",
+        "....#WWWWWW#....",
+        ".....#DDDD#.....",
+        ".....#WWWW#.....",
+        "....#WWWWWW#....",
+        "...#WWWWWWWW#...",
+        "..#WWWWWWWWWW#..",
+        "..############..",
+        "................"
+    ],
+    // 4: ROOK
+    [
+        "................",
+        "..###.####.###..",
+        "..#W#.#WW#.#W#..",
+        "..#W###WW###W#..",
+        "..#WWWWWWWWWW#..",
+        "...#DDDDDDDD#...",
+        "....#WWWWWW#....",
+        "....#WWWWWD#....",
+        "....#WWWWWD#....",
+        "....#WWWWWD#....",
+        "....#WWWWWD#....",
+        "...#WWWWWWWW#...",
+        "..#WWWWWWWWWW#..",
+        "..#WWWWWWWWWD#..",
+        "..############..",
+        "................"
+    ],
+    // 5: QUEEN
+    [
+        "................",
+        ".......##.......",
+        ".##..#.##.#..##.",
+        ".#W#.#W##W#.#W#.",
+        "..#W##WWWW##W#..",
+        "..#WWWWWWWWWW#..",
+        "...#WWWWWWWW#...",
+        "...#WDDDDDDW#...",
+        "....#WWWWWW#....",
+        "....#WWWWWD#....",
+        "...#WWWWWWWW#...",
+        "...#WWWWWWWD#...",
+        "..#WWWWWWWWWW#..",
+        "..#DDDDDDDDDD#..",
+        "..############..",
+        "................"
+    ],
+    // 6: KING
+    [
+        "......####......",
+        "......#GG#......",
+        "....###GG###....",
+        "....#GGGGGG#....",
+        "....###GG###....",
+        "..####WWWW####..",
+        ".#WWWW#WW#WWWW#.",
+        ".#WWWWWWWWWWWW#.",
+        ".#WWWWWWWWWWWD#.",
+        "..#DDDDDDDDDD#..",
+        "...#WWWWWWWW#...",
+        "...#WWWWWWWD#...",
+        "..#WWWWWWWWWW#..",
+        "..#DDDDDDDDDD#..",
+        "..############..",
+        "................"
+    ]
+];
 
-    // Proportional base plinth helper
-    var baseY = y + Math.floor(r * 0.56);
-    var baseH = Math.max(2, Math.floor(r * 0.28));
-    function drawBase(wFrac) {
-        var bw = Math.max(3, Math.floor(r * wFrac));
-        System.fillRoundRect(cx - bw, baseY, bw * 2, baseH, 1, col);
-        System.drawRoundRect(cx - bw, baseY, bw * 2, baseH, 1, edge);
+var PIECE_SPANS_2D = [null];
+function compile2DSprites() {
+    for (var t = 1; t <= 6; t++) {
+        var grid = SPRITE_MAPS_2D[t];
+        var spans = [];
+        for (var r = 0; r < 16; r++) {
+            var row = grid[r];
+            var c = 0;
+            while (c < 16) {
+                var ch = row.charAt(c);
+                if (ch === ".") { c++; continue; }
+                var c1 = c;
+                while (c1 + 1 < 16 && row.charAt(c1 + 1) === ch) c1++;
+                var kind = (ch === "#") ? 1 : (ch === "W" ? 2 : (ch === "D" ? 3 : 4));
+                spans.push({ r: r, c0: c, c1: c1, k: kind });
+                c = c1 + 1;
+            }
+        }
+        PIECE_SPANS_2D.push(spans);
     }
+}
+compile2DSprites();
 
-    if (tp === 1) {
-        // PAWN: stepped base + tapered body + collar ring + spherical head
-        drawBase(0.56);
-        var stW = Math.max(2, Math.floor(r * 0.42));
-        var stTop = y - Math.floor(r * 0.28);
-        System.fillTriangle(cx, stTop, cx - stW, baseY, cx + stW, baseY, col);
-        System.drawLine(cx, stTop, cx - stW, baseY, edge);
-        System.drawLine(cx, stTop, cx + stW, baseY, edge);
-        // Collar ring
-        var colW = Math.max(2, Math.floor(r * 0.34));
-        System.fillRect(cx - colW, y - Math.floor(r * 0.16), colW * 2, Math.max(2, Math.floor(r * 0.16)), col);
-        System.drawLine(cx - colW, y - Math.floor(r * 0.14), cx + colW, y - Math.floor(r * 0.14), det);
-        // Head ball
-        var hr = Math.max(2, Math.floor(r * 0.31));
-        var hy = y - Math.floor(r * 0.44);
-        System.fillCircle(cx, hy, hr, col);
-        System.drawCircle(cx, hy, hr, edge);
+function draw2DPiece(cx, cy, sqSize, code, sliceY, sliceEnd) {
+    var isW = (code > 0);
+    var tp = isW ? code : -code;
+    var spans = PIECE_SPANS_2D[tp];
+    if (!spans) return;
 
-    } else if (tp === 2) {
-        // KNIGHT: base + arched neck + horse ear + tapered snout + eye + mane
-        drawBase(0.64);
-        var bL = cx - Math.floor(r * 0.48), bR = cx + Math.floor(r * 0.36);
-        var nTopX = cx - Math.floor(r * 0.18), nTopY = y - Math.floor(r * 0.66);
-        // Neck/chest
-        System.fillTriangle(nTopX, nTopY, bL, baseY, bR, baseY, col);
-        // Head & angled snout pointing right
-        var snX = cx + Math.floor(r * 0.72), snY = y - Math.floor(r * 0.14);
-        var jawX = cx - Math.floor(r * 0.04), jawY = y + Math.floor(r * 0.08);
-        System.fillTriangle(nTopX, nTopY, snX, snY, jawX, jawY, col);
-        // Forehead fill
-        System.fillTriangle(nTopX, nTopY - 1, cx + Math.floor(r * 0.22), y - Math.floor(r * 0.56), snX, snY, col);
-        // Pointed ear
-        var earTipX = cx - Math.floor(r * 0.22), earTipY = y - Math.floor(r * 0.90);
-        System.fillTriangle(earTipX, earTipY, cx - Math.floor(r * 0.30), y - Math.floor(r * 0.50), cx + Math.floor(r * 0.02), y - Math.floor(r * 0.58), col);
-        // Crisp outer silhouette outline
-        System.drawLine(bL, baseY, cx - Math.floor(r * 0.34), y - Math.floor(r * 0.36), edge);
-        System.drawLine(cx - Math.floor(r * 0.34), y - Math.floor(r * 0.36), earTipX, earTipY, edge);
-        System.drawLine(earTipX, earTipY, cx + Math.floor(r * 0.04), y - Math.floor(r * 0.60), edge);
-        System.drawLine(cx + Math.floor(r * 0.04), y - Math.floor(r * 0.60), snX, snY, edge);
-        System.drawLine(snX, snY, jawX, jawY, edge);
-        System.drawLine(jawX, jawY, bR, baseY, edge);
-        // Eye & mane accent
-        System.fillCircle(cx + Math.floor(r * 0.14), y - Math.floor(r * 0.42), 1, det);
-        System.drawLine(bL + 2, baseY - 2, cx - Math.floor(r * 0.28), y - Math.floor(r * 0.34), det);
+    var cEdge = isW ? C_2D_W_EDGE : C_2D_B_EDGE;
+    var cFill = isW ? C_2D_W_FILL : C_2D_B_FILL;
+    var cDet  = isW ? C_2D_W_DET  : C_2D_B_DET;
 
-    } else if (tp === 3) {
-        // BISHOP: base + collar + bulging mitre + pointed tip + top ball + diagonal slash
-        drawBase(0.62);
-        var bsW = Math.max(2, Math.floor(r * 0.44));
-        System.fillTriangle(cx, y - Math.floor(r * 0.18), cx - bsW, baseY, cx + bsW, baseY, col);
-        System.drawLine(cx, y - Math.floor(r * 0.18), cx - bsW, baseY, edge);
-        System.drawLine(cx, y - Math.floor(r * 0.18), cx + bsW, baseY, edge);
-        // Mitre body (circle + cone tip)
-        var mr = Math.max(3, Math.floor(r * 0.34));
-        var my = y - Math.floor(r * 0.22);
-        var tipY = y - Math.floor(r * 0.72);
-        System.fillCircle(cx, my, mr, col);
-        System.fillTriangle(cx, tipY, cx - mr, my, cx + mr, my, col);
-        System.drawCircle(cx, my, mr, edge);
-        System.drawLine(cx, tipY, cx - mr + 1, my, edge);
-        System.drawLine(cx, tipY, cx + mr - 1, my, edge);
-        // Collar bar
-        System.drawLine(cx - bsW + 1, y + Math.floor(r * 0.22), cx + bsW - 1, y + Math.floor(r * 0.22), det);
-        // Mitre diagonal slash
-        var sl = Math.max(2, Math.floor(r * 0.15));
-        System.drawLine(cx - sl, my - sl, cx + sl, my + sl, det);
-        // Top finial orb
-        var fr = Math.max(1, Math.floor(r * 0.14));
-        System.fillCircle(cx, y - Math.floor(r * 0.80), fr, col);
-        System.drawCircle(cx, y - Math.floor(r * 0.80), fr, edge);
+    var spSize = Math.max(10, Math.floor(sqSize * 0.88));
+    var x0 = cx - Math.floor(spSize / 2);
+    var y0 = cy - Math.floor(spSize / 2);
 
-    } else if (tp === 4) {
-        // ROOK: base + castle tower shaft + parapet + 3 distinct battlements
-        drawBase(0.66);
-        var shW = Math.max(2, Math.floor(r * 0.38));
-        var shTop = y - Math.floor(r * 0.26);
-        System.fillRect(cx - shW, shTop, shW * 2, baseY - shTop, col);
-        System.drawRect(cx - shW, shTop, shW * 2, baseY - shTop, edge);
-        // Parapet ledge
-        var prW = Math.max(3, Math.floor(r * 0.52));
-        var prTop = y - Math.floor(r * 0.46);
-        System.fillRect(cx - prW, prTop, prW * 2, shTop - prTop + 1, col);
-        System.drawRect(cx - prW, prTop, prW * 2, shTop - prTop + 1, edge);
-        // 3 Battlements / Crenels
-        var crW = Math.max(2, Math.floor((prW * 2) / 3.4));
-        var crTop = y - Math.floor(r * 0.78);
-        var crH = prTop - crTop + 1;
-        System.fillRect(cx - prW, crTop, crW, crH, col);
-        System.drawRect(cx - prW, crTop, crW, crH, edge);
-        System.fillRect(cx - Math.floor(crW / 2), crTop, crW, crH, col);
-        System.drawRect(cx - Math.floor(crW / 2), crTop, crW, crH, edge);
-        System.fillRect(cx + prW - crW, crTop, crW, crH, col);
-        System.drawRect(cx + prW - crW, crTop, crW, crH, edge);
+    for (var i = 0; i < spans.length; i++) {
+        var sp = spans[i];
+        var py1 = y0 + Math.floor((sp.r * spSize) / 16);
+        var py2 = y0 + Math.floor(((sp.r + 1) * spSize) / 16);
+        if (py2 <= py1) py2 = py1 + 1;
+        if (py2 <= sliceY || py1 >= sliceEnd) continue;
 
-    } else if (tp === 5) {
-        // QUEEN: base + body + 5-point crown fan + crown pearls
-        drawBase(0.68);
-        var qbW = Math.max(3, Math.floor(r * 0.46));
-        var waistY = y + Math.floor(r * 0.22);
-        System.fillRect(cx - qbW, waistY, qbW * 2, baseY - waistY + 1, col);
-        System.drawRect(cx - qbW, waistY, qbW * 2, baseY - waistY + 1, edge);
+        var px1 = x0 + Math.floor((sp.c0 * spSize) / 16);
+        var px2 = x0 + Math.floor(((sp.c1 + 1) * spSize) / 16);
+        if (px2 <= px1) px2 = px1 + 1;
 
-        // 5-Spike Crown Fan
-        var spPts = [
-            [cx - Math.floor(r * 0.70), y - Math.floor(r * 0.50)],
-            [cx - Math.floor(r * 0.34), y - Math.floor(r * 0.70)],
-            [cx,                        y - Math.floor(r * 0.80)],
-            [cx + Math.floor(r * 0.34), y - Math.floor(r * 0.70)],
-            [cx + Math.floor(r * 0.70), y - Math.floor(r * 0.50)]
-        ];
-        for (var si = 0; si < 5; si++) {
-            var sx = spPts[si][0], sy = spPts[si][1];
-            var baseOff = Math.floor((si - 2) * r * 0.16);
-            System.fillTriangle(sx, sy, cx + baseOff - 3, waistY + 1, cx + baseOff + 3, waistY + 1, col);
-            System.drawLine(sx, sy, cx + baseOff - 3, waistY, edge);
-            System.drawLine(sx, sy, cx + baseOff + 3, waistY, edge);
-        }
-        // Crown inner band
-        System.drawLine(cx - qbW + 2, waistY + 1, cx + qbW - 2, waistY + 1, det);
-        // Tip pearls
-        var prR = Math.max(1, Math.floor(r * 0.10));
-        for (var pi3 = 0; pi3 < 5; pi3++) {
-            System.fillCircle(spPts[pi3][0], spPts[pi3][1], prR, col);
-            System.drawCircle(spPts[pi3][0], spPts[pi3][1], prR, edge);
-        }
-
-    } else if (tp === 6) {
-        // KING: base + wide regal crown lobes + royal cross on top
-        drawBase(0.70);
-        var kr = Math.max(3, Math.floor(r * 0.32));
-        var kY = y - Math.floor(r * 0.10);
-        var lobeX = Math.floor(r * 0.34);
-        // Side lobes + center dome
-        System.fillCircle(cx - lobeX, kY, kr, col);
-        System.fillCircle(cx + lobeX, kY, kr, col);
-        System.fillCircle(cx, y - Math.floor(r * 0.24), kr, col);
-        System.fillRect(cx - Math.floor(r * 0.52), y + Math.floor(r * 0.06), Math.floor(r * 1.04), baseY - (y + Math.floor(r * 0.06)) + 1, col);
-        // Clean outlines
-        System.drawCircle(cx - lobeX, kY, kr, edge);
-        System.drawCircle(cx + lobeX, kY, kr, edge);
-        System.drawLine(cx - Math.floor(r * 0.52), y + Math.floor(r * 0.16), cx - Math.floor(r * 0.52), baseY, edge);
-        System.drawLine(cx + Math.floor(r * 0.52), y + Math.floor(r * 0.16), cx + Math.floor(r * 0.52), baseY, edge);
-        // Inner crown band
-        System.drawLine(cx - Math.floor(r * 0.44), baseY - 2, cx + Math.floor(r * 0.44), baseY - 2, det);
-        // Distinct Royal Cross at top
-        var crTopY = y - Math.floor(r * 0.94);
-        var crBarY = y - Math.floor(r * 0.76);
-        var crW = Math.max(3, Math.floor(r * 0.30));
-        System.fillRect(cx - 2, crTopY, 5, Math.max(5, Math.floor(r * 0.48)), edge);
-        System.fillRect(cx - crW, crBarY - 1, crW * 2 + 1, 4, edge);
-        System.fillRect(cx - 1, crTopY + 1, 3, Math.max(4, Math.floor(r * 0.44)), C_GOLD_LT);
-        System.fillRect(cx - crW + 1, crBarY, crW * 2 - 1, 2, C_GOLD_LT);
+        var col = (sp.k === 1) ? cEdge : (sp.k === 2 ? cFill : (sp.k === 3 ? cDet : C_GOLD_LT));
+        System.fillRect(px1, py1 - sliceY, px2 - px1, py2 - py1, col);
     }
 }
 
@@ -1879,7 +1881,7 @@ function drawSlice(sliceY, sliceEnd) {
                     System.drawRect(sx+1, sy+1 - sliceY, sq-2, sq-2, C_GOLD_LT);
                 }
                 if (board[sqIdx] !== 0) {
-                    draw2DPiece(sx + Math.floor(sq/2), sy + Math.floor(sq/2), sq, board[sqIdx], sliceY);
+                    draw2DPiece(sx + Math.floor(sq/2), sy + Math.floor(sq/2), sq, board[sqIdx], sliceY, sliceEnd);
                 }
             }
         }
@@ -1918,7 +1920,7 @@ function drawSlice(sliceY, sliceEnd) {
         }
     }
 
-    // 3. Promotion Modal (High-contrast neutral tiles + Q/R/B/N badges)
+    // 3. Promotion Modal
     if (pendingPromoMoves) {
         var mW = 206, mH = 82;
         var mX = Math.floor((SW - mW) / 2), mY = Math.floor(SH / 2) - 40;
@@ -1937,9 +1939,11 @@ function drawSlice(sliceY, sliceEnd) {
                 var pbg = (promoIdx === i) ? C_SQ_SEL : pTileBg;
                 System.fillRoundRect(prg.x, prg.y - sliceY, prg.w, prg.h, 5, pbg);
                 System.drawRoundRect(prg.x, prg.y - sliceY, prg.w, prg.h, 5, (promoIdx === i) ? C_GOLD_LT : C_BORDER);
-                draw2DPiece(prg.x + Math.floor(prg.w/2), prg.y + Math.floor(prg.h/2) + 2, 34, turn * pTypes[i], sliceY);
-                System.setTextColor(C_BAR_TOP, pbg);
-                System.drawString(pChars[i], prg.x + 3, prg.y + 2 - sliceY, 1);
+                draw2DPiece(prg.x + Math.floor(prg.w/2), prg.y + Math.floor(prg.h/2) + 2, 34, turn * pTypes[i], sliceY, sliceEnd);
+                if (prg.y + 10 >= sliceY && prg.y < sliceEnd) {
+                    System.setTextColor(C_BAR_TOP, pbg);
+                    System.drawString(pChars[i], prg.x + 3, prg.y + 2 - sliceY, 1);
+                }
             }
         }
     }
