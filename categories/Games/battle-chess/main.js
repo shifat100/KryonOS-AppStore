@@ -1,5 +1,5 @@
-// Royal 3D Battle Chess for KryonOS v3.0.0 (API Level 3)
-// Upgraded 3D Staunton Models + Full Touch Control (No Softbar)
+// Royal Battle Chess for KryonOS v3.0.0 (API Level 3)
+// Default: 2D Classic | Switchable: 3D Battle | Modes: 1 vs COM (with Hint) & 2 Player (No Hint, Toggleable Move Guide)
 // Pure ES5.1 (Duktape compatible) | 240x320 CYD, 320x240 T-Deck Plus, 240x135 Cardputer
 
 var SW = System.screenWidth();
@@ -42,7 +42,7 @@ var C_SQ_CHK   = System.color(225, 58, 48);
 var C_WOOD_TOP = System.color(82, 56, 36);
 var C_WOOD_SD  = System.color(52, 34, 22);
 
-// 5-Step Directional Shading Palettes (0=brightest .. 4=deepest shadow)
+// 5-Step Directional Shading Palettes
 var P_COL_W = [
     System.color(255, 250, 240),
     System.color(242, 233, 216),
@@ -141,7 +141,7 @@ function matRotAxis(axis, angle) {
     return FastMath.mat4Rotate(id, 0, 0, angle * FM.rzSign);
 }
 
-// Full-Screen Stage Viewport (NO bottom softbar!)
+// Full-Screen Stage Viewport (NO bottom softbar)
 var TOP_H = IS_TINY ? 20 : 24;
 var PILL_H = IS_TINY ? 16 : 20;
 var VP = {
@@ -626,12 +626,13 @@ function formatSAN(m, allLegal) {
 // ============================================================================
 // GAME CONTROLLER STATE
 // ============================================================================
-var is2DMode = false;
-var gameMode = "com";
-var aiDepth = 2;
-var playerColor = 1;
+var is2DMode = true;        // Default: 2D Classic Mode (user can switch to 3D anytime)
+var gameMode = "com";       // "com" (1P vs COM) | "2p" (2-Player pass & play)
+var aiDepth = 2;            // 1: Easy, 2: Medium, 3: Hard
+var playerColor = 1;        // 1: White, -1: Black (for 1 vs COM)
 var flipped = false;
-var autoRotate2P = true;
+var autoRotate2P = true;    // In 2P mode, auto-flip board for the active player
+var show2PMoves = true;     // In 2P mode, user-controlled toggle for legal move indicators
 var battleFXEnabled = true;
 var autoSmartCam = true;
 
@@ -675,7 +676,13 @@ var combatAnim = null;
 var sparks = [];
 var shake2DTicks = 0;
 
-function startNewGame() {
+function shouldShowLegalMoves() {
+    if (selectedSq === -1) return false;
+    if (gameMode === "2p") return show2PMoves;
+    return true; // Always show legal moves in 1P vs COM mode
+}
+
+function resetMatch(keepMenu) {
     resetBoardState();
     matchHistory = [];
     posCounts = {};
@@ -692,7 +699,7 @@ function startNewGame() {
     combatAnim = null;
     sparks = [];
     pendingPromoMoves = null;
-    menuOpen = false;
+    if (!keepMenu) menuOpen = false;
 
     flipped = (gameMode === "com") ? (playerColor === -1) : false;
     cursorSq = flipped ? 12 : 52;
@@ -706,6 +713,10 @@ function startNewGame() {
         aiThinking = true;
         aiDelayTicks = 12;
     }
+}
+
+function startNewGame() {
+    resetMatch(false);
 }
 
 function isHumanTurn() {
@@ -823,6 +834,8 @@ function executeGameMove(m) {
 }
 
 function showHint() {
+    // Hints exist ONLY in 1-Player (vs COM) mode; disabled in 2-Player mode
+    if (gameMode !== "com") return;
     if (!isHumanTurn() || menuOpen || pendingPromoMoves) return;
     var best = chooseBestMove(3, false);
     if (best) {
@@ -906,7 +919,7 @@ function confirmPromotion(idx) {
 // ============================================================================
 var drawTris = [];
 var drawLines = [];
-var sqQuads2D = []; // [64] { x0,y0,x1,y1,x2,y2,x3,y3, cx,cy } for exact tap picking
+var sqQuads2D = [];
 
 function pushTri(x0, y0, x1, y1, x2, y2, col) {
     var mn = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
@@ -922,17 +935,16 @@ function pushLn(x0, y0, x1, y1, col) {
     drawLines.push({ x0: x0, y0: y0, x1: x1, y1: y1, minY: mn, maxY: mx, col: col });
 }
 
-// Tapered 8-vertex prism with exact outward CCW winding & 3D face normals
 function addTaperedBox(vArr, qArr, cx, y0, y1, cz0, cz1, hx0, hz0, hx1, hz1, accent) {
     var base = Math.floor(vArr.length / 3);
-    vArr.push(cx - hx0, y0, cz0 + hz0); // 0: FBL
-    vArr.push(cx + hx0, y0, cz0 + hz0); // 1: FBR
-    vArr.push(cx + hx0, y0, cz0 - hz0); // 2: BBR
-    vArr.push(cx - hx0, y0, cz0 - hz0); // 3: BBL
-    vArr.push(cx - hx1, y1, cz1 + hz1); // 4: FTL
-    vArr.push(cx + hx1, y1, cz1 + hz1); // 5: FTR
-    vArr.push(cx + hx1, y1, cz1 - hz1); // 6: BTR
-    vArr.push(cx - hx1, y1, cz1 - hz1); // 7: BTL
+    vArr.push(cx - hx0, y0, cz0 + hz0);
+    vArr.push(cx + hx0, y0, cz0 + hz0);
+    vArr.push(cx + hx0, y0, cz0 - hz0);
+    vArr.push(cx - hx0, y0, cz0 - hz0);
+    vArr.push(cx - hx1, y1, cz1 + hz1);
+    vArr.push(cx + hx1, y1, cz1 + hz1);
+    vArr.push(cx + hx1, y1, cz1 - hz1);
+    vArr.push(cx - hx1, y1, cz1 - hz1);
 
     var dy = y1 - y0;
     var dzF = (cz1 + hz1) - (cz0 + hz0);
@@ -956,7 +968,6 @@ function addTaperedBox(vArr, qArr, cx, y0, y1, cz0, cz1, hx0, hz0, hx1, hz1, acc
     qArr.push({ i0: base+4, i1: base+5, i2: base+6, i3: base+7, nx: 0, ny: 1, nz: 0, acc: accent || 0 });
 }
 
-// Multi-ring hexagonal/polygonal lathe profile with exact 3D outward normals
 function addLatheProfile(vArr, qArr, rings, sides, capTop, accent) {
     var base = Math.floor(vArr.length / 3);
     var rCount = rings.length;
@@ -993,7 +1004,6 @@ function addLatheProfile(vArr, qArr, rings, sides, capTop, accent) {
     if (capTop && rings[rCount - 1][1] > 0.02) {
         var topStart = base + (rCount - 1) * sides;
         if (sides === 6) {
-            // Split hexagon top into 2 quads cleanly
             qArr.push({ i0: topStart+0, i1: topStart+1, i2: topStart+2, i3: topStart+3, nx: 0, ny: 1, nz: 0, acc: accent || 0 });
             qArr.push({ i0: topStart+3, i1: topStart+4, i2: topStart+5, i3: topStart+0, nx: 0, ny: 1, nz: 0, acc: accent || 0 });
         } else if (sides === 4) {
@@ -1006,7 +1016,7 @@ var PIECE_TEMPLATES = [null];
 function buildPieceTemplates() {
     var v, q;
 
-    // 1: PAWN - Sculpted Staunton silhouette (pedestal + stem + collar + spherical head)
+    // 1: PAWN
     v = []; q = [];
     addLatheProfile(v, q, [
         [0.00, 0.33], [0.08, 0.33], [0.16, 0.22],
@@ -1015,24 +1025,19 @@ function buildPieceTemplates() {
     ], 6, true, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 2: KNIGHT - Pedestal + arched equine chest + sculpted head + snout + mane + 2 ears
+    // 2: KNIGHT
     v = []; q = [];
     addLatheProfile(v, q, [[0.00, 0.35], [0.09, 0.35], [0.18, 0.25]], 6, true, 0);
-    // Lower chest / haunch
     addTaperedBox(v, q, 0, 0.17, 0.56, -0.02, 0.04, 0.18, 0.21, 0.14, 0.16, 0);
-    // Arched neck leaning forward
     addTaperedBox(v, q, 0, 0.54, 0.88, 0.04, 0.08, 0.14, 0.16, 0.12, 0.14, 0);
-    // Cranium & forward snout (muzzle)
     addTaperedBox(v, q, 0, 0.80, 1.04, 0.05, 0.04, 0.12, 0.17, 0.10, 0.13, 0);
     addTaperedBox(v, q, 0, 0.72, 0.94, 0.22, 0.27, 0.08, 0.13, 0.06, 0.10, 0);
-    // Carved back mane crest
     addTaperedBox(v, q, 0, 0.28, 0.96, -0.18, -0.12, 0.04, 0.06, 0.03, 0.05, 0);
-    // Two pointed horse ears
     addTaperedBox(v, q, -0.075, 1.02, 1.18, -0.02, -0.02, 0.032, 0.045, 0.015, 0.02, 0);
     addTaperedBox(v, q,  0.075, 1.02, 1.18, -0.02, -0.02, 0.032, 0.045, 0.015, 0.02, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 3: BISHOP - Tall pedestal + slender stem + collar + mitre + finial tip
+    // 3: BISHOP
     v = []; q = [];
     addLatheProfile(v, q, [
         [0.00, 0.34], [0.09, 0.34], [0.17, 0.23],
@@ -1041,7 +1046,7 @@ function buildPieceTemplates() {
     ], 6, true, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 4: ROOK - Castle pedestal + tower + flared parapet + 4 crenellated battlements
+    // 4: ROOK
     v = []; q = [];
     addLatheProfile(v, q, [
         [0.00, 0.35], [0.09, 0.35], [0.17, 0.25],
@@ -1053,7 +1058,7 @@ function buildPieceTemplates() {
     addTaperedBox(v, q, -0.17, 0.84, 1.03, -0.17, -0.17, 0.07, 0.07, 0.07, 0.07, 0);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 5: QUEEN - Royal pedestal + waisted body + collar + flared coronet + 4 points + gold orb
+    // 5: QUEEN
     v = []; q = [];
     addLatheProfile(v, q, [
         [0.00, 0.36], [0.10, 0.36], [0.19, 0.24],
@@ -1066,7 +1071,7 @@ function buildPieceTemplates() {
     addLatheProfile(v, q, [[1.05, 0.09], [1.18, 0.13], [1.30, 0.04]], 4, true, 1);
     PIECE_TEMPLATES.push({ verts: v, quads: q });
 
-    // 6: KING - Sovereign pedestal + regal torso + collar + flared crown + 3D gold cross
+    // 6: KING
     v = []; q = [];
     addLatheProfile(v, q, [
         [0.00, 0.38], [0.11, 0.38], [0.21, 0.26],
@@ -1096,7 +1101,7 @@ function updateSmartCamera() {
         var lx = 0, ly = 0.32, lz = 0;
 
         if (autoSmartCam) {
-            if (hintMove) {
+            if (hintMove && gameMode === "com") {
                 var hf = mvFrom(hintMove), ht = mvTo(hintMove);
                 lx = (((hf & 7) + (ht & 7)) * 0.5 - 3.5) * 0.32;
                 lz = (((hf >> 3) + (ht >> 3)) * 0.5 - 3.5) * 0.32;
@@ -1159,7 +1164,6 @@ function build3DChessScene() {
     var vpOffX = VP.cx - Math.floor(VP.w / 2);
     var vpOffY = VP.cy - Math.floor(VP.h / 2);
 
-    // 1. 9x9 Board Grid + Wood Border Slab
     var gridVerts = [];
     var r, c;
     for (r = 0; r <= 8; r++) {
@@ -1199,8 +1203,8 @@ function build3DChessScene() {
     var chkKingSq = isColorInCheck(turn) ? findKingSq(turn) : -1;
     var lastFrom = lastMove ? mvFrom(lastMove) : -1;
     var lastTo = lastMove ? mvTo(lastMove) : -1;
-    var hFrom = hintMove ? mvFrom(hintMove) : -1;
-    var hTo = hintMove ? mvTo(hintMove) : -1;
+    var hFrom = (gameMode === "com" && hintMove) ? mvFrom(hintMove) : -1;
+    var hTo = (gameMode === "com" && hintMove) ? mvTo(hintMove) : -1;
 
     for (r = 0; r < 8; r++) {
         for (c = 0; c < 8; c++) {
@@ -1241,7 +1245,8 @@ function build3DChessScene() {
         }
     }
 
-    if (selectedSq !== -1) {
+    // Legal move indicators (always on in 1P, user-controlled in 2P)
+    if (shouldShowLegalMoves()) {
         for (var mi = 0; mi < legalMoves.length; mi++) {
             var m = legalMoves[mi];
             if (mvFrom(m) !== selectedSq) continue;
@@ -1255,7 +1260,6 @@ function build3DChessScene() {
         }
     }
 
-    // 2. Duel Arena Rings
     if (combatAnim) {
         var arVerts = [];
         var angBase = combatAnim.t * 2.5;
@@ -1270,7 +1274,6 @@ function build3DChessScene() {
         }
     }
 
-    // 3. Upgraded 3D Pieces (Back-to-Front Sorted + Directional Lighting)
     var renderPieces = [];
     var i;
     for (var sqi = 0; sqi < 64; sqi++) {
@@ -1371,7 +1374,6 @@ function build3DChessScene() {
             var tp2 = rp2.code > 0 ? rp2.code : -rp2.code;
             var tmpl = PIECE_TEMPLATES[tp2];
             var vStart = Math.floor(allPVerts.length / 3);
-            // White pieces face -Z (toward Black); Black pieces face +Z (toward White)
             var rotAngle = rp2.rotY + ((rp2.code > 0) ? FastMath.PI : 0);
             var csR = FastMath.cos(rotAngle), snR = FastMath.sin(rotAngle);
 
@@ -1387,7 +1389,6 @@ function build3DChessScene() {
         }
 
         var projP = FastMath.transformVertices(allPVerts, projMat, VP.w, VP.h, VP.scale, camState.radius);
-        // Light direction vector in world space: (0.40, 0.76, 0.50)
         for (i = 0; i < pieceMeta.length; i++) {
             var pm = pieceMeta[i];
             var pal = pm.rp.code > 0 ? P_COL_W : P_COL_B;
@@ -1421,7 +1422,6 @@ function build3DChessScene() {
         }
     }
 
-    // 4. Battle Sparks
     if (sparks.length > 0) {
         var spVerts = [];
         for (i = 0; i < sparks.length; i++) {
@@ -1491,25 +1491,35 @@ compute2DMetrics();
 // ============================================================================
 function getMenuItems() {
     return [
-        { label: "Resume",    val: "Back to game",          act: function() { menuOpen = false; } },
-        { label: "New Match", val: "Restart board",         act: function() { startNewGame(); } },
-        { label: "Mode",      val: (gameMode === "com") ? "1 vs COM" : "Two Player", act: function() {
-            gameMode = (gameMode === "com") ? "2p" : "com"; startNewGame();
+        { label: "Resume",    val: "Back to game", act: function() { menuOpen = false; } },
+        { label: "New Match", val: "Restart board", act: function() { startNewGame(); } },
+        { label: "Game Mode", val: (gameMode === "com") ? "1 vs COM" : "2 Player", act: function() {
+            gameMode = (gameMode === "com") ? "2p" : "com";
+            resetMatch(true); // Restart board cleanly while staying in menu so user can tweak options
         }},
-        { label: "AI Level",  val: (aiDepth === 1) ? "Easy" : (aiDepth === 2 ? "Medium" : "Hard"), act: function() {
+        { label: "2P Moves",  val: show2PMoves ? "Show Guide" : "Hide Guide", act: function() {
+            show2PMoves = !show2PMoves;
+        }},
+        { label: "AI Level",  val: (gameMode === "2p") ? "Off (2P)" : ((aiDepth === 1) ? "Easy" : (aiDepth === 2 ? "Medium" : "Hard")), act: function() {
             aiDepth = (aiDepth % 3) + 1;
         }},
-        { label: "Play As",   val: (playerColor === 1) ? "White" : "Black", act: function() {
-            playerColor = -playerColor; startNewGame();
-        }},
+        {
+            label: (gameMode === "com") ? "Play As" : "2P Flip",
+            val: (gameMode === "com") ? ((playerColor === 1) ? "White" : "Black") : (autoRotate2P ? "Auto Flip" : "Manual"),
+            act: function() {
+                if (gameMode === "com") {
+                    playerColor = -playerColor;
+                    resetMatch(true);
+                } else {
+                    autoRotate2P = !autoRotate2P;
+                }
+            }
+        },
         { label: "View",      val: is2DMode ? "2D Classic" : "3D Battle", act: function() {
-            is2DMode = !is2DMode;
+            if (!slideAnim && !combatAnim) is2DMode = !is2DMode;
         }},
         { label: "Battle FX", val: battleFXEnabled ? "3D Duels On" : "Fast Off", act: function() {
             battleFXEnabled = !battleFXEnabled;
-        }},
-        { label: "Smart Cam", val: autoSmartCam ? "Auto Track" : "Manual", act: function() {
-            autoSmartCam = !autoSmartCam;
         }},
         { label: "Undo",      val: matchHistory.length ? "Last Move" : "None", act: function() {
             menuOpen = false; undoGameMove();
@@ -1520,16 +1530,14 @@ function getMenuItems() {
     ];
 }
 
-var uiRegions = []; // { x, y, w, h, label, bg, fg, border, act, idx }
+var uiRegions = [];
 function buildUIHitRegions() {
     uiRegions = [];
 
     if (menuOpen) {
-        // Top Bar inside Menu (strictly x < 196 to protect OS top-right exit)
         uiRegions.push({ x: 3, y: 2, w: 48, h: TOP_H - 4, label: "< BACK", bg: C_CARD, fg: C_WHITE, border: C_BORDER, act: "MENU_CLOSE" });
         uiRegions.push({ x: 138, y: 2, w: 56, h: TOP_H - 4, label: "CAM RST", bg: C_CARD, fg: C_CYAN, border: C_BORDER, act: "CAM_RESET" });
 
-        // Full-Screen 2-Column Touch Cards (no softbar at bottom!)
         var cols = 2, pad = 6;
         var cardW = Math.floor((SW - pad * 3) / 2);
         var hdrH = TOP_H + 4;
@@ -1547,7 +1555,7 @@ function buildUIHitRegions() {
         return;
     }
 
-    // Top Bar on Stage (Menu + 3D/2D kept left of x=200)
+    // Top Bar (Menu + 2D/3D badge kept left of x=200)
     uiRegions.push({ x: 3, y: 2, w: 40, h: TOP_H - 4, label: "MENU", bg: C_CARD, fg: C_GOLD_LT, border: C_BORDER, act: "MENU_OPEN" });
     uiRegions.push({ x: 160, y: 2, w: 34, h: TOP_H - 4, label: is2DMode ? "2D" : "3D", bg: is2DMode ? C_CARD : C_GOLD, fg: is2DMode ? C_WHITE : C_BG, border: C_BORDER, act: "TOGGLE_VIEW" });
 
@@ -1561,22 +1569,42 @@ function buildUIHitRegions() {
         return;
     }
 
-    // Floating Touch Action Pills along bottom corners (no softbar!)
+    // Floating Bottom-Corner Touch Pills (No Softbar)
     var pyB = SH - PILL_H - 3;
     var pwS = IS_TINY ? 34 : 40;
-    uiRegions.push({
-        x: 4, y: pyB, w: pwS, h: PILL_H,
-        label: (selectedSq !== -1) ? "CANC" : "HINT",
-        bg: C_BAR, fg: (selectedSq !== -1) ? C_ORANGE : C_CYAN,
-        border: (selectedSq !== -1) ? C_ORANGE : C_BORDER,
-        act: (selectedSq !== -1) ? "CANCEL_SEL" : "HINT"
-    });
-    uiRegions.push({
-        x: 4 + pwS + 4, y: pyB, w: pwS, h: PILL_H,
-        label: "UNDO",
-        bg: C_BAR, fg: matchHistory.length ? C_WHITE : C_GRAY,
-        border: C_BORDER, act: "UNDO"
-    });
+
+    if (gameMode === "com") {
+        // 1-Player vs COM: HINT (or CANC when piece selected) + UNDO
+        uiRegions.push({
+            x: 4, y: pyB, w: pwS, h: PILL_H,
+            label: (selectedSq !== -1) ? "CANC" : "HINT",
+            bg: C_BAR, fg: (selectedSq !== -1) ? C_ORANGE : C_CYAN,
+            border: (selectedSq !== -1) ? C_ORANGE : C_BORDER,
+            act: (selectedSq !== -1) ? "CANCEL_SEL" : "HINT"
+        });
+        uiRegions.push({
+            x: 4 + pwS + 4, y: pyB, w: pwS, h: PILL_H,
+            label: "UNDO",
+            bg: C_BAR, fg: matchHistory.length ? C_WHITE : C_GRAY,
+            border: C_BORDER, act: "UNDO"
+        });
+    } else {
+        // 2-Player Mode: NO HINT! User-controlled Move Guide toggle + UNDO
+        var mW = IS_TINY ? 42 : 48;
+        uiRegions.push({
+            x: 4, y: pyB, w: mW, h: PILL_H,
+            label: show2PMoves ? "MOV:ON" : "MOV:OF",
+            bg: C_BAR, fg: show2PMoves ? C_GREEN : C_GRAY,
+            border: show2PMoves ? C_GREEN : C_BORDER,
+            act: "TOGGLE_2P_MOVES"
+        });
+        uiRegions.push({
+            x: 4 + mW + 4, y: pyB, w: pwS, h: PILL_H,
+            label: "UNDO",
+            bg: C_BAR, fg: matchHistory.length ? C_WHITE : C_GRAY,
+            border: C_BORDER, act: "UNDO"
+        });
+    }
 
     if (!is2DMode) {
         var zW = IS_TINY ? 20 : 24;
@@ -1645,8 +1673,8 @@ function drawSlice(sliceY, sliceEnd) {
         var chkSq2 = isColorInCheck(turn) ? findKingSq(turn) : -1;
         var lf = lastMove ? mvFrom(lastMove) : -1;
         var lt = lastMove ? mvTo(lastMove) : -1;
-        var hf2 = hintMove ? mvFrom(hintMove) : -1;
-        var ht2 = hintMove ? mvTo(hintMove) : -1;
+        var hf2 = (gameMode === "com" && hintMove) ? mvFrom(hintMove) : -1;
+        var ht2 = (gameMode === "com" && hintMove) ? mvTo(hintMove) : -1;
 
         if (by + B2D.size + 2 >= sliceY && by - 2 < sliceEnd) {
             System.drawRect(bx - 2, by - 2 - sliceY, B2D.size + 4, B2D.size + 4, C_WOOD_TOP);
@@ -1680,7 +1708,9 @@ function drawSlice(sliceY, sliceEnd) {
                 }
             }
         }
-        if (selectedSq !== -1) {
+
+        // Legal move indicators (always on in 1P, user-controlled in 2P)
+        if (shouldShowLegalMoves()) {
             for (i = 0; i < legalMoves.length; i++) {
                 var mv = legalMoves[i];
                 if (mvFrom(mv) !== selectedSq) continue;
@@ -1741,17 +1771,18 @@ function drawSlice(sliceY, sliceEnd) {
 
         var stText = "";
         var stCol = C_WHITE;
+        var prefix = (gameMode === "2p") ? "2P " : "";
         if (gameOver) {
             stText = gameResultText; stCol = C_GOLD_LT;
         } else if (combatAnim) {
             stText = BATTLE_TITLES[combatAnim.attType]; stCol = C_RED;
         } else if (aiThinking) {
             stText = "COM thinking..."; stCol = C_GRAY;
-        } else if (hintSAN) {
+        } else if (gameMode === "com" && hintSAN) {
             stText = "Hint: " + hintSAN; stCol = C_CYAN;
         } else {
             var chk = isColorInCheck(turn);
-            stText = (turn === 1 ? "White" : "Black") + (chk ? " CHECK!" : " turn");
+            stText = prefix + (turn === 1 ? "White" : "Black") + (chk ? " CHECK!" : " turn");
             if (chk) stCol = C_RED;
         }
         System.setTextColor(stCol, C_BAR_TOP);
@@ -1807,13 +1838,13 @@ function pointInQuad(px, py, q) {
 
 function cycleCameraPreset() {
     camPresetIdx = (camPresetIdx + 1) % 4;
-    if (camPresetIdx === 0) { // Default Auto
+    if (camPresetIdx === 0) {
         camState.userOffTheta = 0; camState.userOffPhi = 0; camState.userOffRadius = 0;
-    } else if (camPresetIdx === 1) { // Top-down overview
+    } else if (camPresetIdx === 1) {
         camState.userOffTheta = 0; camState.userOffPhi = -0.58; camState.userOffRadius = 0.4;
-    } else if (camPresetIdx === 2) { // Side dramatic angle
+    } else if (camPresetIdx === 2) {
         camState.userOffTheta = FastMath.HALF_PI * 0.75; camState.userOffPhi = 0.08; camState.userOffRadius = -0.4;
-    } else { // Opposite side angle
+    } else {
         camState.userOffTheta = -FastMath.HALF_PI * 0.75; camState.userOffPhi = 0.08; camState.userOffRadius = -0.4;
     }
     playSfx("click");
@@ -1838,9 +1869,11 @@ function handleTap(tx, ty) {
             } else if (rg.act === "PROMO_OPT") {
                 confirmPromotion(rg.idx);
             } else if (rg.act === "TOGGLE_VIEW") {
-                is2DMode = !is2DMode; playSfx("click");
+                if (!slideAnim && !combatAnim) { is2DMode = !is2DMode; playSfx("click"); }
             } else if (rg.act === "HINT") {
                 showHint();
+            } else if (rg.act === "TOGGLE_2P_MOVES") {
+                show2PMoves = !show2PMoves; playSfx("click");
             } else if (rg.act === "CANCEL_SEL") {
                 selectedSq = -1; playSfx("click");
             } else if (rg.act === "UNDO") {
@@ -1872,7 +1905,6 @@ function handleTap(tx, ty) {
             handleSquareSelect(cursorSq);
         }
     } else if (ty >= VP.y && ty < VP.y + VP.h && sqQuads2D.length === 64) {
-        // 1. Exact 2D quad hit-test on all 64 squares
         for (i = 0; i < 64; i++) {
             if (pointInQuad(tx, ty, sqQuads2D[i])) {
                 cursorSq = i;
@@ -1880,7 +1912,6 @@ function handleTap(tx, ty) {
                 return;
             }
         }
-        // 2. Fallback to nearest square center (helps when tapping upper part of tall pieces)
         var bestSq = -1, bestD2 = 30 * 30;
         for (i = 0; i < 64; i++) {
             var dx = tx - sqQuads2D[i].cx, dy = ty - sqQuads2D[i].cy;
@@ -2025,9 +2056,14 @@ function processKeyboard() {
         else if (nm === "LEFT" || ch === "a") moveCursorByDir("LEFT");
         else if (nm === "RIGHT" || ch === "d") moveCursorByDir("RIGHT");
         else if (nm === "ENTER" || ch === "\n" || nm === "SPACE" || ch === " " || ch === "5") handleSquareSelect(cursorSq);
-        else if (ch === "h" || ch === "H" || ch === "*") showHint();
+        else if (ch === "h" || ch === "H" || ch === "*") showHint(); // Automatically ignored in 2P mode
+        else if (ch === "g" || ch === "G") {
+            if (gameMode === "2p") { show2PMoves = !show2PMoves; playSfx("click"); }
+        }
         else if (ch === "#" || ch === "u" || ch === "U" || nm === "BACKSPACE" || ch === "\b") undoGameMove();
-        else if (ch === "0" || ch === "v" || ch === "V") { is2DMode = !is2DMode; playSfx("click"); }
+        else if (ch === "0" || ch === "v" || ch === "V") {
+            if (!slideAnim && !combatAnim) { is2DMode = !is2DMode; playSfx("click"); }
+        }
         else if (ch === "1") camState.userOffTheta -= 0.35;
         else if (ch === "3") camState.userOffTheta += 0.35;
         else if (ch === "7") camState.userOffRadius = Math.max(-4.2, camState.userOffRadius - 0.8);
