@@ -2,7 +2,7 @@
   "name": "Rubik's Master",
   "packageName": "com.shifat100.rubiksmaster",
   "version": "1.0.0",
-  "metaUrl": "",
+  "metaUrl": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/rubik_master/app.json",
   "author": "shifat100",
   "description": "3D Rubik's Cube game and interactive step-by-step cube solver.",
   "type": "Game",

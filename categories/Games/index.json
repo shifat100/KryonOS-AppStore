@@ -88,6 +88,14 @@
       "api": 2,
       "packageName": "com.shifat100.penaltystrike"
     },
+    "Rubik's Master": {
+      "packageName": "com.shifat100.rubiksmaster",
+      "api": 3,
+      "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/rubik_master/app.json",
+      "meta_sha256": "906e8f7529276b016284099944acc9906525d293597f693196cb0dab8f5e570e",
+      "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/rubik_master/main.js",
+      "app_sha256": "3a7e21d72330f5488d4b647b3d550f6f8acda6934c73f52503f1e3bf1014ef59"
+    },
     "Sector-9 FPS": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/sector9/app.json",
       "meta_sha256": "24ff10d7de0fa05d4dfcedc41585fa98c63adddc414e33d9fe9f536fb8682b49",
