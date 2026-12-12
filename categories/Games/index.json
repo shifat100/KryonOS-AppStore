@@ -14,7 +14,7 @@
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/battle-chess/app.json",
       "meta_sha256": "583df266f6a9de76a99cf66d3616f217fd49205697cff5aa2e0dde35fb49329d",
       "app": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/battle-chess/main.js",
-      "app_sha256": "d9428b261744658cb60bf66956bcfa32e80616650f424f5ef657d17de9af80b1"
+      "app_sha256": "c04a34704c615536cc646b9c9bcd7122523bd38d9039e5ba38afc2ebc27234d4"
     },
     "Bubble Pop": {
       "meta": "https://raw.githubusercontent.com/Haris16-code/KryonOS-AppStore/refs/heads/main/categories/Games/bubble-pop/app.json",
